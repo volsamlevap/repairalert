@@ -768,6 +768,22 @@ var checklistTampered = AppMessage.FromJson(checklistSigned.ToJson())!;
 checklistTampered.Text = checklistTampered.Text.Replace("intake", "tampered");
 Assert(!SecurityService.Verify(secretB, checklistTampered), "подмена JSON чеклиста обнаруживается по подписи HMAC");
 
+// Завершение офлайн (2.46): job_completed несёт MessageId и идёт через очередь с ACK
+var completedMessage = AppMessage.JobCompleted("job-9", "Замена АКБ", DateTime.UtcNow.AddHours(-2), DateTime.UtcNow, "готово");
+Assert(completedMessage.MessageId.Length > 0, "завершение несёт MessageId — можно ставить в очередь с ACK");
+var completedRoundTrip = AppMessage.FromJson(completedMessage.ToJson());
+Assert(completedRoundTrip is not null && completedRoundTrip.Type == MessageTypes.JobCompleted &&
+       completedRoundTrip.MessageId == completedMessage.MessageId && completedRoundTrip.Comment == "готово",
+    "завершение переживает сериализацию с MessageId и комментарием");
+completedMessage.Sig = SecurityService.Sign(secretB, completedMessage);
+Assert(SecurityService.Verify(secretB, completedMessage),
+    "подписанное завершение с MessageId проходит проверку — старые версии не сломаются");
+var completedAck = AppMessage.Ack("job-9", completedMessage.MessageId);
+var ackRoundTrip = AppMessage.FromJson(completedAck.ToJson());
+Assert(ackRoundTrip is not null && ackRoundTrip.Type == MessageTypes.MessageAck &&
+       ackRoundTrip.MessageId == completedMessage.MessageId,
+    "квитанция на завершение несёт тот же MessageId — очередь мастера очистится");
+
 var recentMasters = new List<string>();
 RecentMastersLogic.Remember(recentMasters, "192.168.0.12");
 RecentMastersLogic.Remember(recentMasters, "100.64.0.2");

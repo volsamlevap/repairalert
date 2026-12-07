@@ -147,7 +147,10 @@ internal sealed class AppMessage
         string comment = "") => new()
     {
         Type = MessageTypes.JobCompleted, JobId = jobId, Text = text, Sender = "Мастер",
-        StartedAt = startedAt, CompletedAt = completedAt, Comment = comment
+        StartedAt = startedAt, CompletedAt = completedAt, Comment = comment,
+        // MessageId — для очереди с ACK (2.46): завершение можно отправить, когда менеджер
+        // не в сети, оно дойдёт при его подключении. Поле старое, подпись не ломается.
+        MessageId = Guid.NewGuid().ToString("N")
     };
 
     public static AppMessage ManagerCompleted(string jobId, string text, DateTime startedAt, DateTime completedAt,

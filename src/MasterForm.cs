@@ -1933,7 +1933,8 @@ internal sealed class MasterForm : ChatHostForm
         {
             var complete = Ui.ActionButton("Завершить", "SuccessButton");
             complete.MinWidth = 150;
-            complete.IsEnabled = state.Connection is not null;
+            // Завершить можно и без связи: завершение, чеклист и сообщения уйдут
+            // из очереди при подключении менеджера, отчёт сохранится у него сам (2.46)
             complete.Click += (_, _) =>
             {
                 var sessionKey = state.JobSessionKey(job.CurrentJobId);
@@ -1947,6 +1948,11 @@ internal sealed class MasterForm : ChatHostForm
                             MessageBoxResult.No) != MessageBoxResult.Yes)
                         return;
                 }
+                if (state.Connection is null && MessageBox.Show(this,
+                        "Менеджер не в сети. Завершение и чеклист дойдут автоматически при его подключении — отчёт сохранится у него сам.\n\nЕсли этот менеджер больше не появится, заявку потом можно убрать кнопкой «Убрать без отчёта».\n\nЗавершить сейчас?",
+                        "Менеджер не в сети", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                        MessageBoxResult.No) != MessageBoxResult.Yes)
+                    return;
                 // Чеклист (2.46): если приёмка заполнена — сначала окно «Проверка после ремонта»;
                 // старые заявки без чеклиста завершаются как раньше (ТЗ раздел 3)
                 if (ChecklistService.HasResult(job.CurrentJobId, ChecklistPhaseNames.Intake))
@@ -1959,7 +1965,7 @@ internal sealed class MasterForm : ChatHostForm
             {
                 var note = new TextBlock
                 {
-                    Text = "Менеджер не в сети — завершить можно после его подключения.",
+                    Text = "Менеджер не в сети — завершение уйдёт в очередь и дойдёт при его подключении.",
                     Foreground = Ui.Muted,
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -2533,18 +2539,31 @@ internal sealed class MasterForm : ChatHostForm
 
     private async Task CompleteJobAsync(ManagerState state, MasterJobRecord job, string comment)
     {
-        if (!job.IsJobAccepted || state.Connection is null) return;
+        if (!job.IsJobAccepted) return;
         try
         {
             var completedAt = DateTime.Now;
-            await state.Connection.SendAsync(AppMessage.JobCompleted(job.CurrentJobId, job.CurrentJobText,
-                job.StartedAt, completedAt, comment));
+            var message = AppMessage.JobCompleted(job.CurrentJobId, job.CurrentJobText,
+                job.StartedAt, completedAt, comment);
+            if (state.Connection is not null)
+            {
+                await state.Connection.SendAsync(message);
+            }
+            else
+            {
+                // Менеджер не в сети (2.46): завершение встаёт в общую очередь с ACK
+                // и переживает перезапуск — дойдёт при его подключении, отчёт
+                // сохранится у него автоматически; дубли у менеджера гасятся
+                QueueDataMessage(state.JobSessionKey(job.CurrentJobId), message);
+            }
             job.IsJobAccepted = false;
             job.AwaitingReport = true;
             job.ReportSaved = false;
             job.CompletedAt = completedAt;
             job.Comment = comment;
-            job.StatusMessage = "Ремонт завершён. Ждём подтверждение сохранения отчёта…";
+            job.StatusMessage = state.Connection is not null
+                ? "Ремонт завершён. Ждём подтверждение сохранения отчёта…"
+                : "Ремонт завершён. Завершение дойдёт менеджеру при подключении — отчёт сохранится автоматически.";
             job.StatusSuccess = false;
             CloseChatSession(state.JobSessionKey(job.CurrentJobId));
             RefreshManagerList(state.ClientId, job.CurrentJobId);

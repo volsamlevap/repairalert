@@ -2688,6 +2688,9 @@ internal sealed class ClientForm : ChatHostForm
         else if (message.Type == MessageTypes.JobCompleted && _jobs.TryGetValue(message.JobId, out var completedJob))
         {
             CompleteJobFromMaster(message, completedJob);
+            // ACK: завершение может прийти из очереди мастера (он завершил, пока мы были
+            // не в сети) — без подтверждения мастер будет повторять его при каждой отправке
+            _ = SendAckSafeAsync(message.JobId, message.MessageId);
         }
         else if (message.Type == MessageTypes.JobArchived && _jobs.TryGetValue(message.JobId, out var archivedJob) &&
                  !archivedJob.IsAccepted && !archivedJob.CompletionSaved)
