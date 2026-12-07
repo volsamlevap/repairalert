@@ -61,8 +61,8 @@ internal static class ChecklistService
         try { Drafts.Delete(orderId, phase); } catch { }
     }
 
-    /// <summary>Имя мастера для поля master результата: как в чате подпись «Мастер»
-    /// не персональна, берём имя пользователя Windows — оно же у менеджеров в hello.</summary>
+    /// <summary>Подпись мастера для поля master результата: «Мастер · имя пользователя ПК»
+    /// (по уточнению владельца), без имени — просто «Мастер».</summary>
     public static string MasterName =>
-        Environment.UserName is { Length: > 0 } name ? name : "Мастер";
+        Environment.UserName is { Length: > 0 } name ? "Мастер · " + name : "Мастер";
 }

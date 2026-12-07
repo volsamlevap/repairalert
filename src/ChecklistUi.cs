@@ -132,7 +132,7 @@ internal sealed class StateTriplet
     /// <summary>Состояние изменилось (и от пользователя, и от программных правил вроде «Устройство не включается»).</summary>
     public event Action<ItemState>? Changed;
 
-    public UIElement Element { get; }
+    public FrameworkElement Element { get; }
 
     public StateTriplet()
     {

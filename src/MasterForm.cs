@@ -535,7 +535,7 @@ internal sealed class MasterForm : ChatHostForm
         _overlayHost.Visibility = Visibility.Collapsed;
     }
 
-    private void ShowCompleteSheet(ManagerState state, MasterJobRecord job)
+    private void ShowCompleteSheet(ManagerState state, MasterJobRecord job, string prefillComment = "")
     {
         var panel = new StackPanel();
         panel.Children.Add(new TextBlock
@@ -560,7 +560,9 @@ internal sealed class MasterForm : ChatHostForm
             MinHeight = 64,
             MaxLength = 300,
             VerticalContentAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 2, 0, 12)
+            Margin = new Thickness(0, 2, 0, 12),
+            // из чеклиста «после ремонта» переносится комментарий мастера (2.46)
+            Text = prefillComment
         };
         panel.Children.Add(comment);
         var buttons = new Grid();
@@ -1941,7 +1943,12 @@ internal sealed class MasterForm : ChatHostForm
                         "Переписка ещё доставляется", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
-                ShowCompleteSheet(state, job);
+                // Чеклист (2.46): если приёмка заполнена — сначала окно «Проверка после ремонта»;
+                // старые заявки без чеклиста завершаются как раньше (ТЗ раздел 3)
+                if (ChecklistService.HasResult(job.CurrentJobId, ChecklistPhaseNames.Intake))
+                    OpenChecklistFinal(state, job);
+                else
+                    ShowCompleteSheet(state, job);
             };
             _detailActions.Children.Add(complete);
             if (state.Connection is null)
@@ -2435,6 +2442,48 @@ internal sealed class MasterForm : ChatHostForm
             }
             return await TryQueueFileMessageAsync(sessionId, saved, batch);
         };
+    }
+
+    // Окно «после ремонта» одно на программу: повторное открытие поднимает уже открытое
+    private ChecklistFinalWindow? _checklistFinalWindow;
+
+    /// <summary>Окно «Проверка после ремонта» (2.46): открывается вместо листа завершения,
+    /// если чеклист приёмки заполнен. После сохранения чеклиста завершение заявки идёт
+    /// привычным листом, комментарий мастера переносится в итог.</summary>
+    private void OpenChecklistFinal(ManagerState state, MasterJobRecord job)
+    {
+        try
+        {
+            if (_checklistFinalWindow is { IsDisposed: false })
+            {
+                _checklistFinalWindow.Activate();
+                return;
+            }
+            var intake = ChecklistService.LoadResult(job.CurrentJobId, ChecklistPhaseNames.Intake);
+            if (intake is null)
+            {
+                ShowCompleteSheet(state, job);
+                return;
+            }
+            var window = new ChecklistFinalWindow(
+                job.CurrentJobId, intake,
+                () => ChecklistDeliver(state, job, ChecklistPhaseNames.Final),
+                result =>
+                {
+                    RefreshManagerList(state.ClientId, job.CurrentJobId);
+                    ShowCompleteSheet(state, job, result.MasterComment ?? "");
+                });
+            _checklistFinalWindow = window;
+            window.FormClosed += (_, _) =>
+            {
+                if (ReferenceEquals(_checklistFinalWindow, window)) _checklistFinalWindow = null;
+            };
+            window.Show(this);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось открыть проверку после ремонта", ex);
+        }
     }
 
     private async Task SendAcceptedAsync(ManagerState state, string jobId, DateTime startedAt)
