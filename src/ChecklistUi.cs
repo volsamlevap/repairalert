@@ -75,10 +75,13 @@ internal static class ChecklistUi
         Foreground = TextBrush,
         CaretBrush = TextBrush,
         MinHeight = 34,
-        FontSize = 13
+        FontSize = 13,
+        Padding = new Thickness(10, 7, 10, 7)
     };
 
-    /// <summary>Серая подсказка внутри пустого поля — исчезает при вводе.</summary>
+    /// <summary>Серая подсказка внутри пустого поля — исчезает при вводе.
+    /// Отступ подсказки повторяет отступ текста поля (Padding + рамка), чтобы
+    /// первая буква подсказки стояла ровно там, где появится курсор.</summary>
     public static Grid WithPlaceholder(TextBox box, string placeholder)
     {
         var hint = new TextBlock
@@ -88,7 +91,7 @@ internal static class ChecklistUi
             FontSize = 13,
             IsHitTestVisible = false,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(13, 0, 0, 0)
+            Margin = new Thickness(11, 0, 0, 0)
         };
         void Sync() => hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         box.TextChanged += (_, _) => Sync();
@@ -136,9 +139,11 @@ internal sealed class StateTriplet
 
     public StateTriplet()
     {
-        _ok = MakeButton(ItemState.Ok, "Исправно — клавиша 1");
-        _bad = MakeButton(ItemState.Bad, "Неисправно — клавиша 2");
-        _na = MakeButton(ItemState.Na, "Не проверить — клавиша 3");
+        // Без всплывающих подсказок: над кнопками не должно всплывать «клавиша 1/2/3» —
+        // про горячие клавиши написано в подзаголовке окна
+        _ok = MakeButton(ItemState.Ok);
+        _bad = MakeButton(ItemState.Bad);
+        _na = MakeButton(ItemState.Na);
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(_ok);
         _bad.Margin = new Thickness(6, 0, 0, 0);
@@ -149,7 +154,7 @@ internal sealed class StateTriplet
         Refresh();
     }
 
-    private Button MakeButton(ItemState kind, string tooltip)
+    private Button MakeButton(ItemState kind)
     {
         var button = new Button
         {
@@ -158,7 +163,6 @@ internal sealed class StateTriplet
             Padding = new Thickness(6, 1, 6, 1),
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
-            ToolTip = tooltip,
             Content = new TextBlock
             {
                 Text = ChecklistUi.Glyph(kind),
@@ -196,6 +200,10 @@ internal sealed class StateTriplet
     }
 
     public bool IsEnabled => _enabled;
+
+    /// <summary>Поставить фокус на триплет — автопереход к следующему пункту,
+    /// чтобы клавиши 1/2/3 работали без мыши.</summary>
+    public void FocusOk() => _ok.Focus();
 
     private void Refresh()
     {

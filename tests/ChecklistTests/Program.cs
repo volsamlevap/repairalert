@@ -46,6 +46,25 @@ var recovered = ChecklistConfigStore.LoadOrCreateDefault(configPath);
 Check(recovered.AllItems().Count() == 18 && recovered.Groups[1].Title == "Внешний вид",
     "повреждённый конфиг заменяется набором по умолчанию");
 
+// миграция v1 → v2 (2.46): обновляются подсказки «Детали и обслуживание», «Журналы сбоев», Face ID
+var v1 = ChecklistConfigStore.CreateDefault();
+v1.Version = 1;
+v1.FindItem("diag.parts")!.Hint = "старая подсказка";
+v1.FindItem("diag.parts")!.CommentHint = "";
+v1.FindItem("screen.biometric")!.Hint = "";
+var v1Path = Path.Combine(root, "config-v1.json");
+File.WriteAllText(v1Path, System.Text.Json.JsonSerializer.Serialize(v1,
+    new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+var migrated = ChecklistConfigStore.LoadOrCreateDefault(v1Path);
+Check(migrated.Version == 2 &&
+      migrated.FindItem("diag.parts")!.Hint.Contains("не ремонтировался") &&
+      migrated.FindItem("diag.parts")!.CommentHint.Contains("запчасти") &&
+      migrated.FindItem("diag.crash")!.Hint.Contains("ошибок нет") &&
+      migrated.FindItem("screen.biometric")!.Hint.Contains("Защита украденного"),
+    "конфиг v1 мигрирует до v2: подсказки диагностики обновлены, файл перезаписан");
+Check(migrated.Groups.Count == 7 && migrated.AllItems().Count() == 18,
+    "миграция не трогает состав пунктов");
+
 // === Раздел 6: порядок диагностики и блокировки групп ===
 Console.WriteLine("2. Порядок диагностики и блокировки");
 var states = new Dictionary<string, ItemState>(StringComparer.Ordinal);

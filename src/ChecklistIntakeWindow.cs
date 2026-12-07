@@ -48,10 +48,10 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
     private readonly string _imeiFromJob;
     private TextBox? _modelBox;      // null — модель пришла из заявки и показана текстом
     private TextBox? _imeiBox;       // null — IMEI из заявки
-    private TextBox _colorBox = null!;
-    private TextBox _memoryBox = null!;
     private TextBox _batteryBox = null!;
-    private TextBox _accessoriesBox = null!;
+    private Button _simPresent = null!;
+    private Button _simAbsent = null!;
+    private string _simTray = "";    // "" | "SIM-лоток есть" | "SIM-лотка нет (только eSIM)"
     private Button _liquidNotOpened = null!;
     private Button _liquidClean = null!;
     private Button _liquidTriggered = null!;
@@ -164,12 +164,13 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         };
         var grid = new Grid();
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // модель
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // цвет / память / IMEI
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // IMEI
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // АКБ / датчики влаги
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // комплектность
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // SIM-лоток
         card.Child = grid;
 
-        // Модель: из заявки текстом; если пусто — ввод вручную (ТЗ раздел 5)
+        // Модель: из заявки текстом (цвет и память пишет менеджер в поле «Устройство»
+        // заявки — мастер их не вводит); если пусто — ввод вручную (ТЗ раздел 5)
         if (_modelFromJob.Length > 0)
         {
             grid.Children.Add(new TextBlock
@@ -188,18 +189,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             grid.Children.Add(Labeled("Модель", ChecklistUi.WithPlaceholder(_modelBox, "например, iPhone 14 Pro")));
         }
 
-        var row2 = new Grid();
-        row2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        _colorBox = ChecklistUi.Field();
-        _colorBox.TextChanged += (_, _) => SaveDraft();
-        row2.Children.Add(Labeled("Цвет", ChecklistUi.WithPlaceholder(_colorBox, "например, Deep Purple")));
-        _memoryBox = ChecklistUi.Field();
-        _memoryBox.TextChanged += (_, _) => SaveDraft();
-        var memoryPanel = Labeled("Память", ChecklistUi.WithPlaceholder(_memoryBox, "например, 256 ГБ"));
-        Grid.SetColumn(memoryPanel, 1);
-        row2.Children.Add(memoryPanel);
         if (_imeiFromJob.Length > 0)
         {
             var imeiText = new TextBlock
@@ -212,19 +201,17 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
                 TextWrapping = TextWrapping.Wrap
             };
             var p = Labeled("IMEI / серийный номер", imeiText);
-            Grid.SetColumn(p, 2);
-            row2.Children.Add(p);
+            Grid.SetRow(p, 1);
+            grid.Children.Add(p);
         }
         else
         {
             _imeiBox = ChecklistUi.Field();
             _imeiBox.TextChanged += (_, _) => SaveDraft();
             var p = Labeled("IMEI / серийный номер", _imeiBox);
-            Grid.SetColumn(p, 2);
-            row2.Children.Add(p);
+            Grid.SetRow(p, 1);
+            grid.Children.Add(p);
         }
-        Grid.SetRow(row2, 1);
-        grid.Children.Add(row2);
 
         var row3 = new Grid();
         row3.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -253,15 +240,56 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         Grid.SetRow(row3, 2);
         grid.Children.Add(row3);
 
-        _accessoriesBox = ChecklistUi.Field();
-        _accessoriesBox.TextChanged += (_, _) => SaveDraft();
-        var accessories = Labeled("Комплектность", ChecklistUi.WithPlaceholder(_accessoriesBox, "SIM-лоток, чехол, плёнка"));
-        Grid.SetRow(accessories, 3);
-        grid.Children.Add(accessories);
+        // SIM-лоток вместо свободной «Комплектности»: что проверяем на приёмке —
+        // есть ли физический лоток (модели для США — только eSIM, лотка нет)
+        var simPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
+        simPanel.Children.Add(ChecklistUi.MutedText("SIM-лоток", 11));
+        var simButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        _simPresent = SimButton("Есть", "SIM-лоток есть");
+        _simAbsent = SimButton("Нет (только eSIM)", "SIM-лотка нет (только eSIM)");
+        simButtons.Children.Add(_simPresent);
+        simButtons.Children.Add(_simAbsent);
+        simPanel.Children.Add(simButtons);
+        var simLabeled = simPanel;
+        Grid.SetRow(simLabeled, 3);
+        grid.Children.Add(simLabeled);
 
         Grid.SetRow(card, 1);
         root.Children.Add(card);
         PaintLiquid();
+        PaintSim();
+    }
+
+    private Button SimButton(string text, string value)
+    {
+        var button = new Button
+        {
+            Content = text,
+            MinHeight = 30,
+            Padding = new Thickness(12, 2, 12, 2),
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        button.Click += (_, _) =>
+        {
+            // повторное нажатие снимает выбор
+            _simTray = _simTray == value ? "" : value;
+            PaintSim();
+            SaveDraft();
+        };
+        return button;
+    }
+
+    private void PaintSim()
+    {
+        PaintChoiceButton(_simPresent, _simTray == "SIM-лоток есть");
+        PaintChoiceButton(_simAbsent, _simTray == "SIM-лотка нет (только eSIM)");
+    }
+
+    private static void PaintChoiceButton(Button button, bool active)
+    {
+        button.Background = active ? ChecklistUi.AccentBrush : ChecklistUi.FieldBg;
+        button.Foreground = active ? Brushes.White : ChecklistUi.MutedBrush;
     }
 
     private Button LiquidButton(string text, LiquidIndicator value)
@@ -290,10 +318,17 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         PaintLiquidButton(_liquidTriggered, LiquidIndicator.Triggered);
     }
 
+    /// <summary>Цвета по смыслу: «не сработали» — зелёная, «сработали» — красная,
+    /// «не разбирался» — спокойный серый (не тёмный).</summary>
     private void PaintLiquidButton(Button button, LiquidIndicator value)
     {
         var active = _liquid == value;
-        button.Background = active ? ChecklistUi.BadgeBrush : ChecklistUi.FieldBg;
+        button.Background = active ? value switch
+        {
+            LiquidIndicator.Clean => ChecklistUi.OkBrush,
+            LiquidIndicator.Triggered => ChecklistUi.BadBrush,
+            _ => ChecklistUi.MutedBrush
+        } : ChecklistUi.FieldBg;
         button.Foreground = active ? Brushes.White : ChecklistUi.MutedBrush;
     }
 
@@ -507,6 +542,34 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         if (state == ItemState.Bad) row.ShowComment(true);
         RefreshAll();
         SaveDraft();
+        // ✓/—: фокус сам переходит к следующему неотмеченному пункту — мастер
+        // проходит чеклист клавишами 1/2/3 без мыши. При ✕ фокус остаётся
+        // в только что открывшемся комментарии.
+        if (state is ItemState.Ok or ItemState.Na) FocusNextEmpty(row);
+    }
+
+    /// <summary>Фокус на следующий неотмеченный доступный пункт; если он в другой
+    /// группе — аккордеон сам переключается на неё.</summary>
+    private void FocusNextEmpty(ItemRow current)
+    {
+        var index = _rows.IndexOf(current);
+        if (index < 0) return;
+        for (var step = 1; step <= _rows.Count; step++)
+        {
+            var row = _rows[(index + step) % _rows.Count];
+            if (ChecklistRules.StateOf(_states, row.Config.Id) != ItemState.Empty) continue;
+            if (!row.Triplet.IsEnabled) continue;
+            var section = _sections.FirstOrDefault(s => s.Config.Items.Contains(row.Config));
+            if (section is null) continue;
+            if (!section.Expanded)
+            {
+                foreach (var s in _sections) s.SetExpanded(false);
+                section.SetExpanded(true);
+            }
+            row.Root.BringIntoView();
+            row.Triplet.FocusOk();
+            return;
+        }
     }
 
     private void OnCommentChanged(string itemId, string text)
@@ -629,12 +692,11 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         Device = new ChecklistDevice
         {
             Model = _modelBox is not null ? _modelBox.Text.Trim() : _modelFromJob,
-            Color = _colorBox.Text.Trim(),
-            Memory = _memoryBox.Text.Trim(),
+            // цвет и память вписывает менеджер в поле «Устройство» заявки — в модель они уже входят
             Imei = _imeiBox is not null ? _imeiBox.Text.Trim() : _imeiFromJob,
             BatteryPercent = Battery() is int b and >= 1 and <= 100 ? b : null,
             LiquidIndicator = LiquidIndicatorNames.FromEnum(_liquid),
-            Accessories = _accessoriesBox.Text.Trim()
+            Accessories = _simTray
         },
         Items = ChecklistRules.BuildItems(_config, _states, _comments, _failedParts),
         MasterComment = null,
@@ -683,8 +745,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
                 _photos = data.MediaCount.Photos;
                 _videos = data.MediaCount.Videos;
                 if (_modelBox is not null && data.Device.Model.Length > 0) _modelBox.Text = data.Device.Model;
-                _colorBox.Text = data.Device.Color;
-                _memoryBox.Text = data.Device.Memory;
                 if (_imeiBox is not null) _imeiBox.Text = data.Device.Imei;
                 _batteryBox.Text = data.Device.BatteryPercent?.ToString() ?? "";
                 _liquid = data.Device.LiquidIndicator switch
@@ -693,7 +753,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
                     LiquidIndicatorNames.Triggered => LiquidIndicator.Triggered,
                     _ => LiquidIndicator.NotOpened
                 };
-                _accessoriesBox.Text = data.Device.Accessories;
+                // совместимость: в старых черновиках тут была свободная «Комплектность» текстом
+                _simTray = data.Device.Accessories;
+                PaintSim();
             }
             foreach (var row in _rows) row.SyncFromStates(_states, openCommentOnBad: false);
             _diagWasComplete = ChecklistRules.DiagComplete(_config, _states);
@@ -851,7 +913,8 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             {
                 Visibility = Visibility.Collapsed,
                 Margin = new Thickness(0, 6, 0, 0),
-                Child = ChecklistUi.WithPlaceholder(_commentBox, "Комментарий (не обязательно)…")
+                Child = ChecklistUi.WithPlaceholder(_commentBox,
+                    config.CommentHint.Length > 0 ? config.CommentHint : "Комментарий (не обязательно)…")
             };
             texts.Children.Add(_commentHost);
             grid.Children.Add(texts);

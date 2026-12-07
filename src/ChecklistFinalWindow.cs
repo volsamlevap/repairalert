@@ -269,7 +269,7 @@ internal sealed class ChecklistFinalWindow : BaseWindow
 
     private static void PaintFilterButton(Button button, bool active)
     {
-        button.Background = active ? ChecklistUi.BadgeBrush : ChecklistUi.FieldBg;
+        button.Background = active ? ChecklistUi.AccentBrush : ChecklistUi.FieldBg;
         button.Foreground = active ? Brushes.White : ChecklistUi.MutedBrush;
     }
 

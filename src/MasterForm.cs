@@ -1939,9 +1939,13 @@ internal sealed class MasterForm : ChatHostForm
                 var sessionKey = state.JobSessionKey(job.CurrentJobId);
                 if (HasPendingMessages(sessionKey))
                 {
-                    MessageBox.Show(this, "По этой заявке ещё есть сообщения в очереди. Дождитесь отметки «Доставлено», затем завершите ремонт.",
-                        "Переписка ещё доставляется", MessageBoxButton.OK, MessageBoxImage.Information);
-                    return;
+                    // Не тупик: сообщения дойдут из очереди и после завершения (2.44),
+                    // поэтому завершить можно и не дожидаясь — но спросим явно
+                    if (MessageBox.Show(this,
+                            "По этой заявке ещё есть сообщения в очереди — они дойдут автоматически при появлении связи, но в отчёт могут попасть не все.\n\nЗавершить сейчас или подождать отметки «Доставлено»?",
+                            "Переписка ещё доставляется", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                            MessageBoxResult.No) != MessageBoxResult.Yes)
+                        return;
                 }
                 // Чеклист (2.46): если приёмка заполнена — сначала окно «Проверка после ремонта»;
                 // старые заявки без чеклиста завершаются как раньше (ТЗ раздел 3)

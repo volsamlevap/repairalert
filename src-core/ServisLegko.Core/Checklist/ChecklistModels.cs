@@ -60,6 +60,8 @@ public sealed class ChecklistItemConfig
     public string Info { get; set; } = "";
     /// <summary>Можно ли выбрать «— Не проверить» (у «Перезагрузки» — нельзя).</summary>
     public bool AllowNa { get; set; } = true;
+    /// <summary>Текст-подсказка в поле комментария пункта (пусто — стандартная фраза).</summary>
+    public string CommentHint { get; set; } = "";
     /// <summary>Составной пункт: части, которые отмечаются при ✕ (камеры, микрофоны).</summary>
     public List<string>? Parts { get; set; }
     public bool HasParts => Parts is { Count: > 0 };

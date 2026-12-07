@@ -24,7 +24,23 @@ public static class ChecklistConfigStore
             try
             {
                 var config = JsonSerializer.Deserialize<ChecklistConfig>(text, JsonOptions);
-                if (config is not null && config.Groups.Count > 0) return config;
+                if (config is not null && config.Groups.Count > 0)
+                {
+                    // Миграция v1 → v2 (2.46): обновлённые подсказки диагностики
+                    // (детали и обслуживание, журналы сбоев, Face ID) у файлов,
+                    // созданных первой версией модуля
+                    if (config.Version < 2 && MigrateTo2(config))
+                    {
+                        config.Version = 2;
+                        try
+                        {
+                            TextFileStore.WriteAllTextAtomic(path,
+                                JsonSerializer.Serialize(config, JsonOptions));
+                        }
+                        catch { }
+                    }
+                    return config;
+                }
             }
             catch { }
         }
@@ -38,12 +54,31 @@ public static class ChecklistConfigStore
         return fallback;
     }
 
+    /// <summary>Обновить подсказки трёх пунктов диагностики до версии 2.
+    /// true — файл надо перезаписать (хоть один пункт был со старым текстом).</summary>
+    private static bool MigrateTo2(ChecklistConfig config)
+    {
+        var changed = false;
+        void Patch(string id, string hint, string commentHint)
+        {
+            var item = config.FindItem(id);
+            if (item is null) return;
+            if (item.Hint != hint) { item.Hint = hint; changed = true; }
+            if (item.CommentHint != commentHint) { item.CommentHint = commentHint; changed = true; }
+        }
+        var defaults = CreateDefault();
+        Patch("diag.parts", defaults.FindItem("diag.parts")!.Hint, defaults.FindItem("diag.parts")!.CommentHint);
+        Patch("diag.crash", defaults.FindItem("diag.crash")!.Hint, defaults.FindItem("diag.crash")!.CommentHint);
+        Patch("screen.biometric", defaults.FindItem("screen.biometric")!.Hint, "");
+        return changed;
+    }
+
     /// <summary>Набор по умолчанию — таблица раздела 4 ТЗ: 18 пунктов в 7 группах,
     /// «Диагностика устройства» обязательная первая. Пунктов «Сеть/связь», «Найти iPhone»,
     /// MagSafe и приложений здесь сознательно нет (ТЗ раздел 17).</summary>
     public static ChecklistConfig CreateDefault() => new()
     {
-        Version = 1,
+        Version = 2,
         Groups = new List<ChecklistGroupConfig>
         {
             new()
@@ -59,12 +94,14 @@ public static class ChecklistConfigStore
                     new()
                     {
                         Id = "diag.parts", Title = "Детали и обслуживание",
-                        Hint = "Настройки → Основные → Об этом устройстве → «Детали и обслуживание»"
+                        Hint = "Настройки → Основные → Об этом устройстве → «Детали и обслуживание». ✓ — не ремонтировался, ✕ — ремонтировался.",
+                        CommentHint = "Что отображается: ошибка запчасти / рекомендации Apple…"
                     },
                     new()
                     {
                         Id = "diag.crash", Title = "Журналы сбоев (краш-репорты)",
-                        Hint = "Настройки → Конфиденциальность и безопасность → Аналитика и улучшения → Данные аналитики. Смотреть panic-full и повторяющиеся сбои."
+                        Hint = "Настройки → Конфиденциальность и безопасность → Аналитика и улучшения → Данные аналитики. Пока отмечаем просто: ✓ — ошибок нет, ✕ — есть ошибки (panic-full и повторяющиеся сбои). Автоматическая проверка типа ошибки — в планах.",
+                        CommentHint = "Какие ошибки: panic-full, resetcounter…"
                     }
                 }
             },
@@ -85,7 +122,11 @@ public static class ChecklistConfigStore
                 {
                     new() { Id = "screen.image", Title = "Изображение и стекло", Hint = "Пятна, полосы, битые пиксели, яркость, True Tone" },
                     new() { Id = "screen.touch", Title = "Сенсор (touch)" },
-                    new() { Id = "screen.biometric", Title = "Face ID / Touch ID" }
+                    new()
+                    {
+                        Id = "screen.biometric", Title = "Face ID / Touch ID",
+                        Hint = "Если «Защита украденного устройства» не даёт проверить — выберите «— Не проверить»."
+                    }
                 }
             },
             new()
