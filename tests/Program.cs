@@ -1097,6 +1097,28 @@ Assert(editBtnIdx >= 0 && masterFormSrc[editBtnIdx..Math.Min(masterFormSrc.Lengt
        .Contains("edit.Margin = new Thickness(8, 0, 0, 0)"),
     "кнопка «Изменить» у мастера имеет тот же левый зазор, что и соседние кнопки");
 
+// === 2.45: копирование вложений не вешает интерфейс ===
+var hcRoot = Path.Combine(Path.GetTempPath(), "RepairAlertHc_" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(hcRoot);
+var hcSource = Path.Combine(hcRoot, "hc.bin");
+var hcBytes = new byte[3 * 1024 * 1024];
+new Random(11).NextBytes(hcBytes);
+File.WriteAllBytes(hcSource, hcBytes);
+var hcTarget = Path.Combine(hcRoot, "hc-copy.bin");
+var (hcHash, hcSize) = await IncomingTransferStore.HashAndCopyAsync(hcSource, hcTarget);
+Assert(hcSize == hcBytes.Length && File.ReadAllBytes(hcTarget).SequenceEqual(hcBytes) &&
+       hcHash == IncomingTransferStore.ComputeFileHash(hcSource),
+    "копирование вложения в outbox-кэш с SHA-256 корректно и теперь идёт в фоновом потоке");
+Directory.Delete(hcRoot, true);
+var incomingSrc = File.ReadAllText(Path.Combine(srcDir, "IncomingTransfers.cs"));
+Assert(incomingSrc.Contains("Task.Run") && incomingSrc.Contains("FileOptions.Asynchronous"),
+    "копирование вложений уходит в фоновый поток с асинхронными потоками — создание заявки не вешает интерфейс");
+var chatHostSrc = File.ReadAllText(Path.Combine(srcDir, "ChatHostForm.cs"));
+Assert(chatHostSrc.Contains("FileOptions.Asynchronous"),
+    "передача файла чанками читает файл асинхронно — без подёргивания интерфейса");
+Assert(chatHostSrc.Contains("!item.Streaming && ReliableMessageLogic.NeedsRetry"),
+    "передающийся файл не считается тайм-аутом повторов и не помечается застрявшим зря");
+
 Console.WriteLine("All extended network, file and report tests passed.");
 
 namespace RepairAlert

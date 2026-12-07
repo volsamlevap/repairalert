@@ -180,24 +180,33 @@ internal static class IncomingTransferStore
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    public static async Task<(string Hash, long Size)> HashAndCopyAsync(string source, string target)
+    /// <summary>Копирование файла в outbox-кэш с подсчётом SHA-256.
+    /// ВАЖНО: работает в фоновом потоке (2.45) — раньше FileStream открывался без
+    /// FileOptions.Asynchronous, и ReadAsync/WriteAsync реально выполнялись синхронно
+    /// в потоке интерфейса: создание заявки с вложениями «вешало» всю программу.</summary>
+    public static Task<(string Hash, long Size)> HashAndCopyAsync(string source, string target)
     {
-        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-        using var sha = SHA256.Create();
-        var buffer = new byte[1024 * 1024];
-        long total = 0;
-        while (true)
+        return Task.Run(async () =>
         {
-            var read = await input.ReadAsync(buffer, 0, buffer.Length);
-            if (read == 0) break;
-            sha.TransformBlock(buffer, 0, read, null, 0);
-            await output.WriteAsync(buffer, 0, read);
-            total += read;
-        }
-        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-        await output.FlushAsync();
-        return (Convert.ToHexString(sha.Hash!).ToLowerInvariant(), total);
+            using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read,
+                1024 * 1024, FileOptions.Asynchronous);
+            using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None,
+                1024 * 1024, FileOptions.Asynchronous);
+            using var sha = SHA256.Create();
+            var buffer = new byte[1024 * 1024];
+            long total = 0;
+            while (true)
+            {
+                var read = await input.ReadAsync(buffer, 0, buffer.Length);
+                if (read == 0) break;
+                sha.TransformBlock(buffer, 0, read, null, 0);
+                await output.WriteAsync(buffer, 0, read);
+                total += read;
+            }
+            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+            await output.FlushAsync();
+            return (Convert.ToHexString(sha.Hash!).ToLowerInvariant(), total);
+        });
     }
 
     public static void CleanupOrphans(TimeSpan maxAge)

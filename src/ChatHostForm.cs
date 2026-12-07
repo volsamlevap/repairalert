@@ -557,7 +557,10 @@ internal abstract class ChatHostForm : BaseWindow
         try
         {
             var guid = Guid.ParseExact(item.Message.MessageId, "N");
-            await using var stream = new FileStream(item.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            // Асинхронный поток (2.45): чанки читаются не с потока диспетчера —
+            // передача большого файла не подёргивает интерфейс
+            await using var stream = new FileStream(item.FilePath, FileMode.Open, FileAccess.Read,
+                FileShare.Read, FileTransferService.ChunkBytes, FileOptions.Asynchronous);
             stream.Position = item.ResumeOffset;
             var buffer = new byte[FileTransferService.ChunkBytes];
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -928,7 +931,9 @@ internal abstract class ChatHostForm : BaseWindow
     private void RetryTimedOutMessage()
     {
         if (_hostClosing) return;
-        foreach (var item in _outbox.Where(item => ReliableMessageLogic.NeedsRetry(item, DateTime.UtcNow)))
+        // Передающийся файл не считается «тайм-аутом» (2.45): он идёт по-настоящему,
+        // иначе медленная передача ложно помечалась бы красным «застрявшим»
+        foreach (var item in _outbox.Where(item => !item.Streaming && ReliableMessageLogic.NeedsRetry(item, DateTime.UtcNow)))
         {
             item.AwaitingAck = false;
             item.RetryCount++;
