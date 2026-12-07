@@ -470,23 +470,30 @@ internal abstract class ChatHostForm : BaseWindow
             var sessionIds = _outbox.Select(item => item.SessionId).Distinct().ToList();
             foreach (var sessionId in sessionIds)
             {
-                while (!_hostClosing)
+                // План отправки (2.44): очередь движется вперёд несмотря на застрявшие
+                // сообщения — они пропускаются, а обошедшие помечаются «вне очереди»
+                var plan = ReliableMessageLogic.PlanFlush(
+                    _outbox.Where(entry => entry.SessionId == sessionId).ToList(), DateTime.UtcNow);
+                foreach (var (item, outOfOrder) in plan)
                 {
-                    var item = _outbox.FirstOrDefault(entry => entry.SessionId == sessionId);
-                    if (item is null || item.AwaitingAck) break;
+                    if (_hostClosing) break;
+                    if (!_outbox.Contains(item)) continue;
                     try
                     {
-                        if (!_outbox.Contains(item)) continue;
                         item.SendingNow = true;
                         await SendSessionMessageAsync(item.SessionId, item.Message);
                         item.AwaitingAck = true;
                         item.LastSentAtUtc = DateTime.UtcNow;
-                        break;
+                        if (outOfOrder && !item.OutOfOrder)
+                        {
+                            item.OutOfOrder = true;
+                            MarkOutOfOrder(sessionId, item.Message.MessageId);
+                        }
                     }
                     catch
                     {
                         item.AwaitingAck = false;
-                        break;
+                        // Продолжаем со следующим: одно сбойное сообщение не останавливает очередь
                     }
                     finally
                     {
@@ -500,6 +507,32 @@ internal abstract class ChatHostForm : BaseWindow
             _flushing = false;
             UpdateQueueStatus();
         }
+    }
+
+    /// <summary>Пометить сообщение «вне очереди» в истории и на панели (2.44).</summary>
+    private void MarkOutOfOrder(string sessionId, string messageId)
+    {
+        var history = History(sessionId);
+        var index = history.FindIndex(entry => entry.Id == messageId);
+        if (index >= 0 && !history[index].OutOfOrder)
+        {
+            history[index] = history[index] with { OutOfOrder = true };
+            PersistSession();
+        }
+        if (_chatSessionId == sessionId) _chatPanel?.MarkOutOfOrder(messageId);
+    }
+
+    /// <summary>Пометить застрявшее сообщение ошибкой в истории и на панели (2.44):
+    /// очередь его обходит, отправка повторяется фоном.</summary>
+    private void MarkStuck(OutgoingChatMessage item)
+    {
+        const string status = "Ошибка: не доставлено, очередь идёт дальше — повторяем";
+        var history = History(item.SessionId);
+        var index = history.FindIndex(entry => entry.Id == item.Message.MessageId);
+        if (index < 0) return;
+        history[index] = history[index] with { Delivery = status };
+        PersistSession();
+        if (_chatSessionId == item.SessionId) _chatPanel?.MarkDeliveryError(item.Message.MessageId, status);
     }
 
     protected void HandleFileAccept(string sessionId, AppMessage message)
@@ -899,6 +932,9 @@ internal abstract class ChatHostForm : BaseWindow
         {
             item.AwaitingAck = false;
             item.RetryCount++;
+            // С третьего повтора считаем сообщение застрявшим (2.44): очередь его обходит,
+            // а в истории оно краснеет — видно, что проблема именно с ним
+            if (item.RetryCount == 3) MarkStuck(item);
         }
         if (_outbox.Any(item => !item.AwaitingAck)) _ = FlushOutboxAsync();
     }

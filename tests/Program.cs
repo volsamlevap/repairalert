@@ -702,6 +702,34 @@ Assert(ReliableMessageLogic.NeedsRetry(backoffItem, DateTime.UtcNow.AddSeconds(2
 var freshItem = new OutgoingChatMessage { AwaitingAck = true, RetryCount = 0, LastSentAtUtc = DateTime.UtcNow.AddMilliseconds(-1500) };
 Assert(ReliableMessageLogic.NeedsRetry(freshItem, DateTime.UtcNow), "первый повтор наступает через 1 с");
 
+// === 2.44: очередь не встаёт из-за застрявшего сообщения ===
+var now = DateTime.UtcNow;
+var stuckByRetries = new OutgoingChatMessage { AwaitingAck = true, RetryCount = 3, LastSentAtUtc = now.AddSeconds(-5) };
+var stuckByAge = new OutgoingChatMessage { AwaitingAck = true, RetryCount = 0, LastSentAtUtc = now.AddSeconds(-90) };
+var justSent = new OutgoingChatMessage { AwaitingAck = true, RetryCount = 0, LastSentAtUtc = now.AddSeconds(-2) };
+Assert(ReliableMessageLogic.IsStuck(stuckByRetries, now), "застрявшее по числу повторов (3+) определяется");
+Assert(ReliableMessageLogic.IsStuck(stuckByAge, now), "застрявшее по времени без ACK (> 60 с) определяется");
+Assert(!ReliableMessageLogic.IsStuck(justSent, now), "только что отправленное не считается застрявшим");
+Assert(!ReliableMessageLogic.IsStuck(new OutgoingChatMessage(), now), "ещё не отправленное не считается застрявшим");
+var unsent1 = new OutgoingChatMessage { Message = AppMessage.Chat("general", "Менеджер", "первое") };
+var unsent2 = new OutgoingChatMessage { Message = AppMessage.Chat("general", "Менеджер", "второе") };
+var streamingFile = new OutgoingChatMessage { Streaming = true };
+var planWithStuck = ReliableMessageLogic.PlanFlush(
+    new List<OutgoingChatMessage> { stuckByRetries, unsent1, unsent2 }, now);
+Assert(planWithStuck.Count == 2 && planWithStuck[0].Item == unsent1 && planWithStuck[1].Item == unsent2,
+    "застрявшее пропускается, очередь идёт дальше в прежнем порядке");
+Assert(planWithStuck[0].OutOfOrder && planWithStuck[1].OutOfOrder,
+    "обошедшие застрявшее помечаются «вне очереди»");
+var planClean = ReliableMessageLogic.PlanFlush(
+    new List<OutgoingChatMessage> { unsent1, justSent, streamingFile, unsent2 }, now);
+Assert(planClean.Count == 2 && planClean[0].Item == unsent1 && planClean[1].Item == unsent2 &&
+       !planClean[0].OutOfOrder && !planClean[1].OutOfOrder,
+    "без застрявших порядок обычный и без пометок; ждущие ACK и передающиеся файлы исключены");
+var stuckRoundTrip = new OutgoingChatMessage { OutOfOrder = true };
+var outOfOrderJson = System.Text.Json.JsonSerializer.Deserialize<OutgoingChatMessage>(
+    System.Text.Json.JsonSerializer.Serialize(stuckRoundTrip))!;
+Assert(outOfOrderJson.OutOfOrder, "пометка «вне очереди» переживает сохранение очереди на диск");
+
 var readReceipt = AppMessage.ReadReceipt("job-1", new[] { "a1", "b2", "c3" });
 Assert(readReceipt.Type == MessageTypes.Read && readReceipt.Text == "a1,b2,c3", "квитанция прочтения несёт тип и список сообщений");
 var readRoundTrip = AppMessage.FromJson(readReceipt.ToJson());
@@ -1075,5 +1103,5 @@ namespace RepairAlert
 {
     internal sealed record ChatEntry(string Sender, string Text, DateTime Time, bool Own,
         string FileName = "", string FilePath = "", long FileSize = 0,
-        string Id = "", string Delivery = "");
+        string Id = "", string Delivery = "", string Batch = "", bool OutOfOrder = false);
 }

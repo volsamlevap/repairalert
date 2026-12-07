@@ -249,7 +249,8 @@ return failures == 0 ? 0 : 1;
 namespace RepairAlert
 {
     internal sealed record ChatEntry(string Sender, string Text, DateTime Time, bool Own,
-        string FileName = "", string FilePath = "", long FileSize = 0, string Id = "", string Delivery = "");
+        string FileName = "", string FilePath = "", long FileSize = 0, string Id = "", string Delivery = "",
+        string Batch = "", bool OutOfOrder = false);
 
     // Заглушка журнала: тест не пишет в настоящий app.log программы
     internal static class AppLog

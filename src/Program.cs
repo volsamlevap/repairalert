@@ -24,6 +24,7 @@ internal static class Program
         try
         {
             var settings = SettingsStore.Load();
+            AppLog.Info("Запуск: сохранённая роль — " + (settings.Role.Length > 0 ? settings.Role : "не выбрана"));
             Ui.ApplyTheme(settings.Theme);
             var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Ui.ApplyResources(app);
@@ -54,6 +55,10 @@ internal static class Program
                 startupWindow = new RoleForm();
             }
             SettingsStore.Save(settings);
+            var verify = SettingsStore.Load();
+            if (verify.Role != settings.Role || verify.ClientId != settings.ClientId)
+                AppLog.Error("Настройки после сохранения не совпали: ожидали роль «" + settings.Role +
+                    "», прочитали «" + verify.Role + "» — роль может не сохраниться");
             if (autoStarted && settings.StartHidden && startupWindow is ChatHostForm host)
                 host.Loaded += (_, _) => host.HideToTrayOnStartup();
             SingleInstance.StartWakeListener(() => app.Dispatcher.BeginInvoke(WakeWindows));

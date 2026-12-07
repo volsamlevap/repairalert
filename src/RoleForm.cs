@@ -326,6 +326,8 @@ internal sealed class RoleForm : BaseWindow
     {
         _settings.Role = role;
         SettingsStore.Save(_settings);
+        if (SettingsStore.Load().Role != role)
+            AppLog.Error("Роль «" + role + "» не сохранилась в settings.json");
         _allowRealClose = true;
         form.Show();
         Close();

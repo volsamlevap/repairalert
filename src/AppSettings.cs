@@ -97,7 +97,11 @@ internal static class SettingsStore
             AtomicFileStore.WriteAllText(FilePath, JsonSerializer.Serialize(settings));
             ApplyAutoStart(settings.AutoStart);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Раньше ошибка проглатывалась молча — роль «не сохранялась» без следа в журнале.
+            AppLog.Error("Не удалось сохранить настройки в " + FilePath, ex);
+        }
     }
 
     public static void ApplyAutoStart(bool enabled)

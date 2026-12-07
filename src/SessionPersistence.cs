@@ -102,6 +102,9 @@ internal sealed class OutgoingChatMessage
     public long FileSize { get; set; }
     public string Sha256 { get; set; } = "";
     public int RetryCount { get; set; }
+    /// <summary>Отправлено, обойдя застрявшее сообщение в той же сессии (2.44) —
+    /// в истории такое помечается «вне очереди».</summary>
+    public bool OutOfOrder { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Streaming { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]

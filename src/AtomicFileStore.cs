@@ -36,7 +36,9 @@ internal static class AtomicFileStore
         catch
         {
             try { File.Delete(temp); } catch { }
-            throw;
+            // Антивирус может блокировать File.Replace/File.Move в %LOCALAPPDATA% —
+            // пробуем прямую перезапись, чтобы настройки (роль и т.п.) не терялись молча.
+            File.WriteAllText(path, content, new UTF8Encoding(false));
         }
     }
 

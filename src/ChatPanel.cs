@@ -10,8 +10,8 @@ namespace RepairAlert;
 /// <param name="Batch">Номер «пачки» файлов, отправленных за раз (2.40): такие файлы в чате
 /// показываются одним сообщением со списком. Пусто — обычное отдельное сообщение.</param>
 internal sealed record ChatEntry(string Sender, string Text, DateTime Time, bool Own,
-    string FileName = "", string FilePath = "", long FileSize = 0,
-    string Id = "", string Delivery = "", string Batch = "");
+    string FileName = "", string FilePath = "", long FileSize = 0, string Id = "", string Delivery = "",
+    string Batch = "", bool OutOfOrder = false);
 
 internal sealed class ChatPanel : UserControl
 {
@@ -36,6 +36,9 @@ internal sealed class ChatPanel : UserControl
     private readonly Dictionary<string, UIElement> _deleteMarks = new();
     private readonly HashSet<string> _thumbnailsShown = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ownAccentLabels = new(StringComparer.Ordinal);
+    /// <summary>Сообщения, отправленные в обход застрявшего (2.44): суффикс «вне очереди»
+    /// не должен теряться при обновлении статуса доставки.</summary>
+    private readonly HashSet<string> _outOfOrderIds = new(StringComparer.Ordinal);
     private readonly List<string> _unreadIncoming = new();
     private readonly Dictionary<string, TextBox> _textBodies = new();
     private readonly Dictionary<string, Border> _bubblesById = new();
@@ -482,6 +485,7 @@ internal sealed class ChatPanel : UserControl
         _deleteMarks.Clear();
         _thumbnailsShown.Clear();
         _ownAccentLabels.Clear();
+        _outOfOrderIds.Clear();
         _unreadIncoming.Clear();
         _textBodies.Clear();
         _bubblesById.Clear();
@@ -658,11 +662,11 @@ internal sealed class ChatPanel : UserControl
         var done = entry.Delivery is "✓" or "✓✓" || (entry.FilePath.Length > 0 && entry.Delivery != "receiving");
         var status = new TextBlock
         {
-            Text = done
+            Text = (done
                 ? (entry.Own ? (entry.Delivery == "✓✓" ? "✓✓ Прочитано" : "✓ Доставлено") : "✓ Файл получен")
                 : (entry.Own
                     ? (entry.Delivery.StartsWith("Ошибка", StringComparison.Ordinal) ? entry.Delivery : "○ В очереди")
-                    : "Ожидание начала передачи…"),
+                    : "Ожидание начала передачи…")) + (entry.Own ? OutOfOrderSuffix(entry) : ""),
             Foreground = entry.Own ? OnAccentMuted
                 : done ? Ui.Green
                 : entry.Delivery.StartsWith("Ошибка", StringComparison.Ordinal) ? Ui.Danger : Ui.Muted,
@@ -777,6 +781,7 @@ internal sealed class ChatPanel : UserControl
 
     public void Append(ChatEntry entry)
     {
+        if (entry.OutOfOrder && entry.Id.Length > 0) _outOfOrderIds.Add(entry.Id);
         if (entry.FileName.Length > 0 && entry.Batch.Length > 0)
         {
             AppendToAlbum(entry);
@@ -918,13 +923,13 @@ internal sealed class ChatPanel : UserControl
             content.Children.Add(bar);
             var progress = new TextBlock
             {
-                Text = done
+                Text = (done
                     ? (entry.Own
                         ? (entry.Delivery == "✓✓" ? "✓✓ Прочитано" : "✓ Доставлено")
                         : "✓ Файл получен")
                     : (entry.Own
                         ? (entry.Delivery.StartsWith("Ошибка", StringComparison.Ordinal) ? entry.Delivery : "○ В очереди")
-                        : "Ожидание начала передачи…"),
+                        : "Ожидание начала передачи…")) + (entry.Own ? OutOfOrderSuffix(entry) : ""),
                 Foreground = entry.Own
                     ? OnAccentMuted
                     : done ? Ui.Green
@@ -949,12 +954,12 @@ internal sealed class ChatPanel : UserControl
         {
             var delivery = new TextBlock
             {
-                Text = entry.Delivery switch
+                Text = (entry.Delivery switch
                 {
                     "✓" => "✓ Доставлено",
                     "✓✓" => "✓✓ Прочитано",
                     _ => "○ В очереди"
-                },
+                }) + OutOfOrderSuffix(entry),
                 Foreground = OnAccentMuted,
                 FontSize = 11,
                 TextWrapping = TextWrapping.Wrap,
@@ -1004,8 +1009,9 @@ internal sealed class ChatPanel : UserControl
     private const string IconReply = "M10,9V5l-7,7 7,7v-4.1c5,0 8.5,1.6 11,5.1-1-5.5-4.5-9.5-11-11z";
     private const string IconEdit = "M20.71,7.04c0.39-0.39 0.39-1.04 0-1.41l-2.34-2.34c-0.37-0.39-1.02-0.39-1.41,0l-1.84,1.83 3.75,3.75M3,17.25V21h3.75L17.81,9.93l-3.75-3.75L3,17.25z";
     private const string IconPin = "M16,9V4h1c0.55,0 1-0.45 1-1s-0.45-1-1-1H7C6.45,2 6,2.45 6,3s0.45,1 1,1h1v5c0,1.66-1.34,3-3,3v2h5.97v7l1,1 1-1v-7H19v-2c-1.66,0-3-1.34-3-3z";
-    // MDI content-copy: передний квадрат залит, задний — контурная полоса (2.43)
-    private const string IconCopy = "M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z";
+    // Иконка «Копировать» (2.44): залитый прямоугольник спереди + толстый уголок сзади,
+    // векторизована из образца пользователя (5289547.png)
+    private const string IconCopy = "M4.9,6.75 H14.7 A1.15,1.15 0 0 1 15.85,7.9 V20.5 A1.15,1.15 0 0 1 14.7,21.66 H4.9 A1.15,1.15 0 0 1 3.75,20.5 V7.9 A1.15,1.15 0 0 1 4.9,6.75 Z M9.75,2.25 H19.05 A1.1,1.1 0 0 1 20.16,3.36 V15.7 A1.45,1.45 0 0 1 17.25,15.7 V5.16 H9.75 A1.45,1.45 0 0 1 9.75,2.25 Z";
     private const string IconSave = "M17,3H5C3.89,3 3,3.9 3,5v14c0,1.1 0.89,2 2,2h14c1.1,0 2-0.9 2-2V7l-4-4zm-5,16c-1.66,0-3-1.34-3-3s1.34-3 3-3 3,1.34 3,3-1.34,3-3,3zm3-10H5V5h10v4z";
     private const string IconFolder = "M10,4H4C2.9,4 2.01,4.9 2.01,6L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2-0.9 2-2V8c0-1.1-0.9-2-2-2h-8l-2-2z";
     private const string IconDelete = "M6,19c0,1.1 0.9,2 2,2h8c1.1,0 2-0.9 2-2V7H6v12zM19,4h-3.5l-1-1h-5l-1,1H5v2h14V4z";
@@ -1154,11 +1160,36 @@ internal sealed class ChatPanel : UserControl
         _editBar.Visibility = Visibility.Collapsed;
     }
 
-    public void UpdateDelivery(string id, string text)
+    /// <summary>Суффикс «⚠ вне очереди» для своих сообщений, отправленных в обход
+    /// застрявшего (2.44).</summary>
+    private static string OutOfOrderSuffix(ChatEntry entry) =>
+        entry.OutOfOrder ? " · ⚠ вне очереди" : "";
+
+    /// <summary>Пометить своё сообщение «вне очереди» — отправлено в обход застрявшего (2.44).</summary>
+    public void MarkOutOfOrder(string id)
+    {
+        _outOfOrderIds.Add(id);
+        if (_deliveryLabels.TryGetValue(id, out var label) &&
+            !label.Text.Contains("вне очереди", StringComparison.Ordinal))
+            label.Text += " · ⚠ вне очереди";
+    }
+
+    /// <summary>Красная пометка сбоя доставки у своего сообщения (2.44): сообщение застряло,
+    /// очередь идёт дальше, а отправка повторяется фоном.</summary>
+    public void MarkDeliveryError(string id, string text)
     {
         if (_deliveryLabels.TryGetValue(id, out var label))
         {
             label.Text = text;
+            label.Foreground = _ownAccentLabels.Contains(id) ? OnAccentText : Ui.Danger;
+        }
+    }
+
+    public void UpdateDelivery(string id, string text)
+    {
+        if (_deliveryLabels.TryGetValue(id, out var label))
+        {
+            label.Text = _outOfOrderIds.Contains(id) ? text + " · ⚠ вне очереди" : text;
             label.Foreground = _ownAccentLabels.Contains(id) ? OnAccentText : Ui.Green;
         }
         if (_fileProgressBars.TryGetValue(id, out var bar)) bar.Visibility = Visibility.Collapsed;
