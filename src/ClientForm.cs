@@ -46,7 +46,7 @@ internal sealed class ClientForm : ChatHostForm
     private readonly TextBlock _detailDescription;
     private readonly TextBlock _detailFields;
     private readonly TextBlock _detailComment;
-    private readonly StackPanel _detailActions;
+    private readonly WrapPanel _detailActions;
     private readonly Border _archiveUndoBar;
     private readonly TextBlock _archiveUndoText;
     private readonly Ui.SegmentedControl _chatTabs;
@@ -317,7 +317,8 @@ internal sealed class ClientForm : ChatHostForm
             Margin = new Thickness(0, 6, 0, 0)
         };
         topStack.Children.Add(_detailComment);
-        _detailActions = new StackPanel
+        // WrapPanel: кнопки переносятся на вторую строку, а не уезжают за край карточки
+        _detailActions = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             Margin = new Thickness(0, 10, 0, 0)

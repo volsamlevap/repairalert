@@ -47,7 +47,7 @@ internal sealed class MasterForm : ChatHostForm
     private readonly TextBlock _detailDescription;
     private readonly TextBlock _detailFields;
     private readonly TextBlock _detailComment;
-    private readonly StackPanel _detailActions;
+    private readonly WrapPanel _detailActions;
     private readonly Ui.SegmentedControl _chatTabs;
     // Переключатель общего чата по менеджерам (2.35, логика 2.38): у каждого менеджера — свой общий чат
     // с мастером; переключатель показывает только менеджеров в сети, без сети — поле неактивно
@@ -308,7 +308,9 @@ internal sealed class MasterForm : ChatHostForm
             Margin = new Thickness(0, 6, 0, 0)
         };
         topStack.Children.Add(_detailComment);
-        _detailActions = new StackPanel
+        // WrapPanel: когда кнопок много или появилась длинная подпись («Менеджер не в сети…»),
+        // кнопки переносятся на вторую строку, а не уезжают за край карточки
+        _detailActions = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             Margin = new Thickness(0, 10, 0, 0)
