@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ServisLegko.Core.Checklist;
 
 namespace RepairAlert;
 
@@ -1733,14 +1734,27 @@ internal sealed class MasterForm : ChatHostForm
             Margin = new Thickness(0, 2, 0, 0)
         };
         var baseLine = $"{state.UserName}{(online ? "" : " · не в сети")} · {JobTimeLine(job)}";
-        if (job.Urgent)
+        // Чеклист приёмки (2.46): заявка в работе, а чеклист не сохранён — метка в карточке
+        var checklistMissing = job.IsJobAccepted && !job.AwaitingReport && !job.ReportSaved &&
+                               !ChecklistService.HasResult(job.CurrentJobId, ChecklistPhaseNames.Intake);
+        if (job.Urgent || checklistMissing)
         {
             statusLine.Inlines.Add(new System.Windows.Documents.Run(baseLine) { Foreground = Ui.Muted });
-            statusLine.Inlines.Add(new System.Windows.Documents.Run("  ·  СРОЧНО")
+            if (job.Urgent)
             {
-                Foreground = Ui.Danger,
-                FontWeight = FontWeights.SemiBold
-            });
+                statusLine.Inlines.Add(new System.Windows.Documents.Run("  ·  СРОЧНО")
+                {
+                    Foreground = Ui.Danger,
+                    FontWeight = FontWeights.SemiBold
+                });
+            }
+            if (checklistMissing)
+            {
+                statusLine.Inlines.Add(new System.Windows.Documents.Run("  ·  Чеклист приёмки не заполнен")
+                {
+                    Foreground = Ui.Warning
+                });
+            }
         }
         else
         {
@@ -1943,6 +1957,18 @@ internal sealed class MasterForm : ChatHostForm
                 };
                 _detailActions.Children.Add(note);
             }
+            // Чеклист приёмки (2.46): открыть или заполнить позже — из карточки заявки
+            var checklist = Ui.ActionButton(
+                ChecklistService.HasResult(job.CurrentJobId, ChecklistPhaseNames.Intake)
+                    ? "Приёмка устройства ✓"
+                    : "Приёмка устройства", "WhiteButton");
+            checklist.MinWidth = 170;
+            checklist.Margin = new Thickness(8, 0, 0, 0);
+            checklist.ToolTip = "Чеклист приёмки устройства — 18 пунктов";
+            var checklistState = state;
+            var checklistJob = job;
+            checklist.Click += (_, _) => OpenChecklistIntake(checklistState, checklistJob);
+            _detailActions.Children.Add(checklist);
         }
         else if (job.AwaitingReport)
         {
@@ -2356,6 +2382,59 @@ internal sealed class MasterForm : ChatHostForm
             ShowNextRequestAlert();
         _ = SendAcceptedAsync(state, job.CurrentJobId, job.StartedAt);
         BroadcastJobInfo(job);
+        // Модуль «Чеклист iPhone» (2.46): после «Принять» окно приёмки открывается само (ТЗ раздел 3).
+        // Чеклист ремонт не блокирует: окно можно закрыть («Заполнить позже») — метка останется в карточке.
+        if (!ChecklistService.HasResult(jobId, ChecklistPhaseNames.Intake))
+            Dispatcher.BeginInvoke(() => OpenChecklistIntake(state, job));
+    }
+
+    // Окно приёмки одно на программу: повторное открытие поднимает уже открытое
+    private ChecklistIntakeWindow? _checklistWindow;
+
+    /// <summary>Окно «Приёмка устройства» (2.46). QR-файлы уходят в чат заявки как обычно,
+    /// но с меткой фазы в номере пачки: менеджер разложит их по папкам заявки (шаг 5),
+    /// а старые версии покажут их обычными файлами.</summary>
+    private void OpenChecklistIntake(ManagerState state, MasterJobRecord job)
+    {
+        try
+        {
+            if (_checklistWindow is { IsDisposed: false })
+            {
+                _checklistWindow.Activate();
+                return;
+            }
+            var window = new ChecklistIntakeWindow(
+                job.CurrentJobId, job.Device, job.Serial,
+                () => ChecklistDeliver(state, job, ChecklistPhaseNames.Intake),
+                _ => RefreshManagerList(state.ClientId, job.CurrentJobId));
+            _checklistWindow = window;
+            window.FormClosed += (_, _) =>
+            {
+                if (ReferenceEquals(_checklistWindow, window)) _checklistWindow = null;
+            };
+            window.Show(this);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось открыть приёмку устройства", ex);
+        }
+    }
+
+    private Func<string, string, Task<string?>> ChecklistDeliver(ManagerState state, MasterJobRecord job, string phase)
+    {
+        var sessionId = state.JobSessionKey(job.CurrentJobId);
+        var batch = "checklist-" + phase + "-" + ChatPanel.NewBatchId();
+        return async (partPath, name) =>
+        {
+            string saved;
+            try { saved = FileTransferService.SaveCompletedPart(partPath, name); }
+            catch (Exception ex)
+            {
+                AppLog.Error("Не удалось сохранить файл с телефона", ex);
+                return "Не удалось сохранить файл на компьютере: " + ex.Message;
+            }
+            return await TryQueueFileMessageAsync(sessionId, saved, batch);
+        };
     }
 
     private async Task SendAcceptedAsync(ManagerState state, string jobId, DateTime startedAt)

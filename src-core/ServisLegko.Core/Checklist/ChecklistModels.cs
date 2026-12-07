@@ -97,6 +97,11 @@ public static class ChecklistPhaseNames
 public sealed class ChecklistDevice
 {
     public string Model { get; set; } = "";
+    /// <summary>Цвет корпуса — вручную в шапке окна (в примере JSON ТЗ поля нет,
+    /// но шапка его содержит; сохраняем для отчёта). Поле добавочное, старые файлы читаются.</summary>
+    public string Color { get; set; } = "";
+    /// <summary>Объём памяти («256 ГБ») — вручную в шапке окна.</summary>
+    public string Memory { get; set; } = "";
     public string Imei { get; set; } = "";
     public int? BatteryPercent { get; set; }
     /// <summary>"notOpened" | "clean" | "triggered" (ТЗ раздел 10.2).</summary>
