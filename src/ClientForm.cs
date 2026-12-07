@@ -2703,6 +2703,12 @@ internal sealed class ClientForm : ChatHostForm
                 {
                     _jobs.TryGetValue(message.JobId, out var job);
                     var folder = ChecklistReceiveService.SaveChecklist(result, job?.ReceivedAt, job?.Device);
+                    // order.json — метаданные заявки рядом с чеклистами (ТЗ раздел 12);
+                    // если заявка уже закрыта/удалена у менеджера — пропускаем, чеклист самодостаточен
+                    if (job is not null)
+                        ChecklistReceiveService.SaveOrderInfo(folder, result.OrderId, job.Text,
+                            job.Client, job.Device, job.Serial, job.Urgent,
+                            job.ReceivedAt, job.StartedAt, job.CompletedAt, job.Comment);
                     AppLog.Info($"Чеклист {result.Phase} по заявке {result.OrderId} сохранён: {folder}");
                     if (result.Phase == ChecklistPhaseNames.Final)
                     {
@@ -2723,6 +2729,27 @@ internal sealed class ClientForm : ChatHostForm
             AppLog.Error("Не удалось обработать чеклист от мастера", ex);
         }
         _ = SendAckSafeAsync(message.JobId, message.MessageId);
+    }
+
+    /// <summary>Файлы чеклиста (2.46): пачки chkintake…/chkfinal… копируются в папку заявки
+    /// (photos\intake, photos\after, video\). Оригинал остаётся в «Полученных файлах».</summary>
+    protected override void OnIncomingFileCompleted(string sessionId, string filePath, string batch)
+    {
+        var phase = batch.StartsWith("chkintake", StringComparison.Ordinal) ? ChecklistPhaseNames.Intake
+            : batch.StartsWith("chkfinal", StringComparison.Ordinal) ? ChecklistPhaseNames.Final
+            : null;
+        if (phase is null) return;
+        try
+        {
+            _jobs.TryGetValue(sessionId, out var job);
+            var folder = ChecklistReceiveService.SaveMediaFile(sessionId, phase, filePath,
+                job?.ReceivedAt, job?.Device);
+            AppLog.Info($"Файл чеклиста ({phase}) по заявке {sessionId} сохранён: {folder}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось скопировать файл чеклиста в папку заявки", ex);
+        }
     }
 
     /// <summary>Заявку удалили (мастер или другой менеджер) — убираем её отовсюду:

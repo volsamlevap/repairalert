@@ -852,8 +852,13 @@ internal abstract class ChatHostForm : BaseWindow
         }
         PersistSession();
         NotifyIncoming(sessionId, "Получен файл", meta.Sender, meta.FileName);
+        OnIncomingFileCompleted(sessionId, path, index >= 0 ? history[index].Batch : "");
         _ = SendAckSafeAsync(sessionId, messageId);
     }
+
+    /// <summary>Файл доставлен и проверен (2.46): менеджер раскладывает файлы чеклиста
+    /// (пачки chkintake…/chkfinal…) по папкам заявки; у мастера хук пустой.</summary>
+    protected virtual void OnIncomingFileCompleted(string sessionId, string filePath, string batch) { }
 
     private static string FormatSize(long bytes) => bytes >= 1024L * 1024 * 1024
         ? $"{bytes / 1024.0 / 1024.0 / 1024.0:0.0} ГБ"

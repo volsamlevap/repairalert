@@ -2434,7 +2434,9 @@ internal sealed class MasterForm : ChatHostForm
     private Func<string, string, Task<string?>> ChecklistDeliver(ManagerState state, MasterJobRecord job, string phase)
     {
         var sessionId = state.JobSessionKey(job.CurrentJobId);
-        var batch = "checklist-" + phase + "-" + ChatPanel.NewBatchId();
+        // Префикс фазы в номере пачки: менеджер раскладывает файлы по папкам заявки (2.46).
+        // Только буквы и цифры — получатель отбрасывает пачки с другими символами (см. ReceiveFileOfferForSession)
+        var batch = (phase == ChecklistPhaseNames.Final ? "chkfinal" : "chkintake") + ChatPanel.NewBatchId();
         return async (partPath, name) =>
         {
             string saved;

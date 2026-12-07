@@ -9,7 +9,8 @@ namespace RepairAlert;
 /// Приём чеклистов на компьютере менеджера (модуль «Чеклист iPhone», 2.46, шаг 4):
 /// дедупликация по ключу orderId+phase+savedAt (ТЗ раздел 11) и сохранение JSON
 /// в папку заявки в общей папке (ТЗ раздел 12): Заявки\ГГГГ\&lt;id&gt;_&lt;дата&gt;_&lt;модель&gt;\.
-/// PDF-отчёт и раскладка фото — шаг 5.
+/// Фото/видео пачек чеклиста раскладываются по photos\intake | photos\after | video (шаг 5a),
+/// PDF-отчёт — шаг 5b.
 /// </summary>
 internal static class ChecklistReceiveService
 {
@@ -54,6 +55,75 @@ internal static class ChecklistReceiveService
             : "checklist_intake.json";
         AtomicFileStore.WriteAllText(Path.Combine(folder, fileName), ChecklistJson.Serialize(result));
         return folder;
+    }
+
+    /// <summary>Скопировать файл чеклиста в папку заявки: photos\intake | photos\after | video
+    /// (ТЗ раздел 12). Возвращает папку заявки. Оригинал остаётся в «Полученных файлах».</summary>
+    public static string SaveMediaFile(string orderId, string phase, string filePath,
+        DateTime? jobCreatedAt, string? jobDevice)
+    {
+        var folder = OrderFolder(orderId, jobCreatedAt, jobDevice);
+        var extension = Path.GetExtension(filePath).ToLowerInvariant();
+        var isVideo = VideoExtensions.Contains(extension);
+        var targetDir = isVideo
+            ? Path.Combine(folder, "video")
+            : Path.Combine(folder, "photos", phase == ChecklistPhaseNames.Final ? "after" : "intake");
+        Directory.CreateDirectory(targetDir);
+        var name = Path.GetFileName(filePath);
+        var target = Path.Combine(targetDir, name);
+        // то же имя — не затираем: добавляем суффикс
+        var suffix = 1;
+        while (File.Exists(target))
+        {
+            suffix++;
+            target = Path.Combine(targetDir, Path.GetFileNameWithoutExtension(name) + "_" + suffix + extension);
+        }
+        File.Copy(filePath, target);
+        return folder;
+    }
+
+    private static readonly string[] VideoExtensions = { ".mov", ".mp4", ".m4v", ".avi", ".mkv", ".3gp" };
+
+    /// <summary>order.json — метаданные заявки рядом с чеклистами (ТЗ раздел 12).</summary>
+    public static void SaveOrderInfo(string folder, string orderId, string text, string client,
+        string device, string serial, bool urgent, DateTime receivedAt, DateTime startedAt,
+        DateTime completedAt, string comment)
+    {
+        var info = new OrderInfo
+        {
+            OrderId = orderId,
+            Text = text,
+            Client = client,
+            Device = device,
+            Serial = serial,
+            Urgent = urgent,
+            ReceivedAt = receivedAt,
+            StartedAt = startedAt,
+            CompletedAt = completedAt,
+            Comment = comment
+        };
+        AtomicFileStore.WriteAllText(Path.Combine(folder, "order.json"),
+            System.Text.Json.JsonSerializer.Serialize(info, OrderInfoJson));
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions OrderInfoJson = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+    };
+
+    private sealed class OrderInfo
+    {
+        public string OrderId { get; set; } = "";
+        public string Text { get; set; } = "";
+        public string Client { get; set; } = "";
+        public string Device { get; set; } = "";
+        public string Serial { get; set; } = "";
+        public bool Urgent { get; set; }
+        public DateTime ReceivedAt { get; set; }
+        public DateTime StartedAt { get; set; }
+        public DateTime CompletedAt { get; set; }
+        public string Comment { get; set; } = "";
     }
 
     private static string? FindExistingOrderFolder(string orderId)
