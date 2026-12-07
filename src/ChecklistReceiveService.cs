@@ -83,6 +83,40 @@ internal static class ChecklistReceiveService
     }
 
     private static readonly string[] VideoExtensions = { ".mov", ".mp4", ".m4v", ".avi", ".mkv", ".3gp" };
+    private static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png", ".heic", ".webp", ".bmp" };
+
+    /// <summary>PDF-отчёт по заявке (ТЗ раздел 12): читает checklist_intake/final.json,
+    /// фото и видео из папки заявки и создаёт Отчёт_&lt;id8&gt;.pdf рядом. Возвращает путь
+    /// или null, если папки/финального чеклиста нет. Исключения не глотает — зовущий логирует.</summary>
+    public static string? BuildPdfReport(string orderId)
+    {
+        var folder = FindExistingOrderFolder(orderId);
+        if (folder is null) return null;
+        var final = ChecklistJson.Deserialize(
+            AtomicFileStore.ReadAllText(Path.Combine(folder, "checklist_final.json")) ?? "");
+        if (final is null) return null;
+        var intakeText = AtomicFileStore.ReadAllText(Path.Combine(folder, "checklist_intake.json"));
+        var intake = intakeText is null ? null : ChecklistJson.Deserialize(intakeText);
+        var photosIntake = ListFiles(Path.Combine(folder, "photos", "intake"), ImageExtensions);
+        var photosAfter = ListFiles(Path.Combine(folder, "photos", "after"), ImageExtensions);
+        var videos = ListFiles(Path.Combine(folder, "video"), VideoExtensions)
+            .Select(Path.GetFileName).OfType<string>().ToList();
+        var shortId = orderId.Length > 8 ? orderId[..8] : orderId;
+        var pdfPath = Path.Combine(folder, "Отчёт_" + shortId + ".pdf");
+        var fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        ChecklistPdfBuilder.Build(intake, final, photosIntake, photosAfter, videos,
+            Path.Combine(fontsDir, "segoeui.ttf"), Path.Combine(fontsDir, "segoeuib.ttf"), pdfPath);
+        return pdfPath;
+    }
+
+    private static List<string> ListFiles(string directory, string[] extensions)
+    {
+        if (!Directory.Exists(directory)) return new List<string>();
+        return Directory.EnumerateFiles(directory)
+            .Where(path => extensions.Contains(Path.GetExtension(path).ToLowerInvariant()))
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 
     /// <summary>order.json — метаданные заявки рядом с чеклистами (ТЗ раздел 12).</summary>
     public static void SaveOrderInfo(string folder, string orderId, string text, string client,

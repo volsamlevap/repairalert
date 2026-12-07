@@ -1940,6 +1940,31 @@ internal sealed class ClientForm : ChatHostForm
                     _detailActions.Children.Add(htmlButton);
                 }
             }
+            // PDF чеклиста (2.46): собирается заново из файлов папки заявки (ТЗ раздел 12)
+            var pdfButton = Ui.ActionButton("Пересоздать отчёт", "WhiteButton");
+            pdfButton.MinWidth = 165;
+            pdfButton.Margin = new Thickness(8, 0, 0, 0);
+            pdfButton.ToolTip = "Собрать PDF по чеклисту заново из папки заявки (чеклисты, фото, видео)";
+            var jobIdForPdf = job.JobId;
+            pdfButton.Click += (_, _) =>
+            {
+                try
+                {
+                    var pdfPath = ChecklistReceiveService.BuildPdfReport(jobIdForPdf);
+                    if (pdfPath is not null)
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(pdfPath) { UseShellExecute = true });
+                    else
+                        MessageBox.Show(this, "По этой заявке нет чеклиста «после ремонта» — PDF собирать не из чего.",
+                            "Чеклист не найден", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Не удалось пересоздать PDF-отчёт", ex);
+                    MessageBox.Show(this, "Не удалось создать PDF: " + ex.Message,
+                        "Отчёт по чеклисту", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            };
+            _detailActions.Children.Add(pdfButton);
             // Завершённую тоже можно удалить у всех — файл отчёта в общей папке останется
             var deleteDone = Ui.ActionButton("Удалить заявку", "DangerButton");
             deleteDone.MinWidth = 150;
@@ -2712,8 +2737,21 @@ internal sealed class ClientForm : ChatHostForm
                     AppLog.Info($"Чеклист {result.Phase} по заявке {result.OrderId} сохранён: {folder}");
                     if (result.Phase == ChecklistPhaseNames.Final)
                     {
+                        // PDF-отчёт создаётся автоматически на ПК менеджера (ТЗ раздел 12)
+                        string? pdfPath = null;
+                        try
+                        {
+                            pdfPath = ChecklistReceiveService.BuildPdfReport(result.OrderId);
+                            if (pdfPath is not null) AppLog.Info("PDF-отчёт создан: " + pdfPath);
+                        }
+                        catch (Exception ex)
+                        {
+                            AppLog.Error("Не удалось создать PDF-отчёт по чеклисту", ex);
+                        }
                         WindowsNotifications.Show("Чеклист после ремонта получен",
-                            "Чеклист сохранён в папке заявки: " + folder,
+                            pdfPath is not null
+                                ? "Отчёт сохранён: " + pdfPath
+                                : "Чеклист сохранён в папке заявки: " + folder,
                             () => ReportService.OpenReportsDirectory());
                     }
                     RefreshJobsView();

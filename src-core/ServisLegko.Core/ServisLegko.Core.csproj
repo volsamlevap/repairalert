@@ -11,4 +11,13 @@
     <EnableWindowsTargeting>false</EnableWindowsTargeting>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- PDF-отчёт чеклиста (ТЗ раздел 14). QuestPDF Community License —
+         бесплатна для сервиса с выручкой до 1 млн USD/год; в коде явно
+         выставляется QuestPDF.Settings.License = LicenseType.Community.
+         SkiaSharp (MIT) — сжатие и grayscale фото для миниатюр. -->
+    <PackageReference Include="QuestPDF" Version="2025.7.4" />
+    <PackageReference Include="SkiaSharp" Version="3.119.1" />
+  </ItemGroup>
+
 </Project>

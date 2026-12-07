@@ -201,6 +201,63 @@ var otherPhase = new ReceivedChecklistStore(Path.Combine(root, "received"));
 Check(otherPhase.TryRegister(ChecklistIdempotency.Key("job-1042", ChecklistPhaseNames.Final, result.SavedAt)),
     "другая фаза той же заявки — не дубликат");
 
+// === Раздел 12: PDF-отчёт (чёрно-белый, внутренний) ===
+Console.WriteLine("6. PDF-отчёт");
+var fontRegular = @"C:\Windows\Fonts\segoeui.ttf";
+var fontBold = @"C:\Windows\Fonts\segoeuib.ttf";
+Check(File.Exists(fontRegular) && File.Exists(fontBold), "шрифты Windows с кириллицей для PDF найдены");
+// цветное фото для миниатюры — в PDF должно уйти в оттенках серого
+var photoPath = Path.Combine(root, "photo.jpg");
+using (var testBitmap = new SkiaSharp.SKBitmap(800, 600))
+{
+    using (var canvas = new SkiaSharp.SKCanvas(testBitmap))
+    {
+        canvas.Clear(SkiaSharp.SKColors.Red);
+        canvas.DrawRect(100, 100, 300, 200, new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.Blue });
+    }
+    using var testImage = SkiaSharp.SKImage.FromBitmap(testBitmap);
+    using var testData = testImage.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 90);
+    File.WriteAllBytes(photoPath, testData.ToArray());
+}
+var finalPdf = ResultFor(ChecklistPhaseNames.Final, finalMap,
+    new Dictionary<string, string> { ["power.wireless"] = "разъём забит, чистка не помогла" });
+finalPdf.Device = new ChecklistDevice
+{
+    Model = "iPhone 14 Pro", Color = "фиолетовый", Memory = "256 ГБ",
+    Imei = "356789012345678", BatteryPercent = 100, LiquidIndicator = LiquidIndicatorNames.Clean
+};
+finalPdf.MasterComment = "заменил аккумулятор";
+result.MasterComment = "клиент предупреждён о царапинах на крышке";
+var pdfPath = Path.Combine(root, "Отчёт_job-1042.pdf");
+ChecklistPdfBuilder.Build(result, finalPdf, new[] { photoPath }, Array.Empty<string>(),
+    new[] { "clip_1.mov" }, fontRegular, fontBold, pdfPath);
+var pdfBytes = File.ReadAllBytes(pdfPath);
+Check(pdfBytes.Length > 10_000, "PDF создан и не пустой");
+Check(pdfBytes.Take(4).SequenceEqual(new byte[] { (byte)'%', (byte)'P', (byte)'D', (byte)'F' }),
+    "файл — валидный PDF (сигнатура %PDF)");
+var pdfNoIntake = Path.Combine(root, "Отчёт_без_приёмки.pdf");
+ChecklistPdfBuilder.Build(null, finalPdf, Array.Empty<string>(), Array.Empty<string>(),
+    Array.Empty<string>(), fontRegular, fontBold, pdfNoIntake);
+Check(File.Exists(pdfNoIntake) && new FileInfo(pdfNoIntake).Length > 5_000,
+    "PDF строится и для старой заявки без приёмки, и без фото");
+File.WriteAllText(Path.Combine(root, "broken.jpg"), "это не картинка");
+var pdfBroken = Path.Combine(root, "Отчёт_битое_фото.pdf");
+ChecklistPdfBuilder.Build(result, finalPdf,
+    new[] { Path.Combine(root, "broken.jpg"), Path.Combine(root, "missing.png") },
+    Array.Empty<string>(), Array.Empty<string>(), fontRegular, fontBold, pdfBroken);
+Check(File.Exists(pdfBroken), "битые и отсутствующие фото пропускаются, отчёт создаётся");
+
+// Режим «--pdf-sample <папка>»: оставить образец отчёта для ручной проверки верстки
+var sampleIndex = Array.IndexOf(args, "--pdf-sample");
+if (sampleIndex >= 0 && sampleIndex + 1 < args.Length)
+{
+    var samplePath = Path.Combine(args[sampleIndex + 1], "Отчёт_образец.pdf");
+    Directory.CreateDirectory(args[sampleIndex + 1]);
+    ChecklistPdfBuilder.Build(result, finalPdf, new[] { photoPath }, Array.Empty<string>(),
+        new[] { "clip_1.mov" }, fontRegular, fontBold, samplePath);
+    Console.WriteLine("  ОБРАЗЕЦ: " + samplePath);
+}
+
 try { Directory.Delete(root, true); } catch { }
 Console.WriteLine("\nВСЕ ПРОВЕРКИ ЧЕКЛИСТА ПРОЙДЕНЫ");
 return 0;
