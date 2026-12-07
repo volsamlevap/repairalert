@@ -46,6 +46,10 @@ internal static class MessageTypes
     public const string JobEdit = "job_edit";
     // Закрепление сообщения чата: MessageId — сообщение-цель, Reason — "pin" или "unpin"
     public const string ChatPin = "chat_pin";
+    // Чеклисты приёмки и «после ремонта» (2.46): JSON результата едет в Text,
+    // новых полей нет — подпись сообщения у старых версий не ломается (они тип игнорируют)
+    public const string ChecklistIntake = "checklist_intake";
+    public const string ChecklistFinal = "checklist_final";
     public const string Ping = "ping";
 }
 
@@ -212,6 +216,12 @@ internal sealed class AppMessage
 
     public static AppMessage Chat(string jobId, string sender, string text, string messageId = "") => new()
     { Type = MessageTypes.Chat, JobId = jobId, Text = text, Sender = sender, MessageId = messageId };
+
+    /// <summary>Чеклист приёмки/после ремонта (2.46): сериализованный ChecklistResult в Text.
+    /// Ключ идемпотентности (orderId+phase+savedAt) — внутри JSON; у менеджера дубликаты
+    /// отбрасываются, ACK подтверждает приём как у обычных сообщений.</summary>
+    public static AppMessage Checklist(string chatId, string type, string json, string messageId) => new()
+    { Type = type, JobId = chatId, Text = json, Sender = "Мастер", MessageId = messageId };
 
     public static AppMessage FileOffer(string chatId, string sender, string fileName, long size, string sha256,
         string messageId) => new()

@@ -2413,7 +2413,11 @@ internal sealed class MasterForm : ChatHostForm
             var window = new ChecklistIntakeWindow(
                 job.CurrentJobId, job.Device, job.Serial,
                 () => ChecklistDeliver(state, job, ChecklistPhaseNames.Intake),
-                _ => RefreshManagerList(state.ClientId, job.CurrentJobId));
+                result =>
+                {
+                    RefreshManagerList(state.ClientId, job.CurrentJobId);
+                    QueueChecklistResult(state, job, result);
+                });
             _checklistWindow = window;
             window.FormClosed += (_, _) =>
             {
@@ -2444,6 +2448,27 @@ internal sealed class MasterForm : ChatHostForm
         };
     }
 
+    /// <summary>Чеклист уходит менеджеру через общую очередь: ACK, повторы, переживает
+    /// перезапуск и отсутствие сети (2.46, ТЗ раздел 11). Дубликаты отбросит менеджер.</summary>
+    private void QueueChecklistResult(ManagerState state, MasterJobRecord job, ChecklistResult result)
+    {
+        try
+        {
+            var sessionId = state.JobSessionKey(job.CurrentJobId);
+            var type = result.Phase == ChecklistPhaseNames.Final
+                ? MessageTypes.ChecklistFinal
+                : MessageTypes.ChecklistIntake;
+            var message = AppMessage.Checklist(sessionId, type,
+                ChecklistJson.Serialize(result), Guid.NewGuid().ToString("N"));
+            QueueDataMessage(sessionId, message);
+            AppLog.Info($"Чеклист {result.Phase} по заявке {job.CurrentJobId} поставлен в очередь менеджеру");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось поставить чеклист в очередь", ex);
+        }
+    }
+
     // Окно «после ремонта» одно на программу: повторное открытие поднимает уже открытое
     private ChecklistFinalWindow? _checklistFinalWindow;
 
@@ -2471,6 +2496,7 @@ internal sealed class MasterForm : ChatHostForm
                 result =>
                 {
                     RefreshManagerList(state.ClientId, job.CurrentJobId);
+                    QueueChecklistResult(state, job, result);
                     ShowCompleteSheet(state, job, result.MasterComment ?? "");
                 });
             _checklistFinalWindow = window;

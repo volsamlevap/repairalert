@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ServisLegko.Core.Checklist;
 
 namespace RepairAlert;
 
@@ -2682,6 +2683,46 @@ internal sealed class ClientForm : ChatHostForm
         else if (message.Type == MessageTypes.FileCancel) HandleFileCancel(message.JobId, message);
         else if (message.Type == MessageTypes.ChatEdit) ReceiveMessageEdited(ResolveKnownSession(message.JobId), message);
         else if (message.Type == MessageTypes.ChatPin) ReceivePinned(ResolveKnownSession(message.JobId), message);
+        // Чеклисты приёмки и «после ремонта» от мастера (2.46)
+        else if (message.Type == MessageTypes.ChecklistIntake || message.Type == MessageTypes.ChecklistFinal)
+            ReceiveChecklist(message);
+    }
+
+    /// <summary>Чеклист от мастера (2.46): дубликаты по orderId+phase+savedAt отбрасываются,
+    /// JSON сохраняется в папку заявки в общей папке. ACK — в любом случае, иначе мастер
+    /// будет повторять отправку бесконечно.</summary>
+    private void ReceiveChecklist(AppMessage message)
+    {
+        try
+        {
+            var result = ChecklistJson.Deserialize(message.Text);
+            if (result is not null)
+            {
+                if (result.OrderId.Length == 0) result.OrderId = message.JobId;
+                if (ChecklistReceiveService.TryRegister(result.DeduplicationKey()))
+                {
+                    _jobs.TryGetValue(message.JobId, out var job);
+                    var folder = ChecklistReceiveService.SaveChecklist(result, job?.ReceivedAt, job?.Device);
+                    AppLog.Info($"Чеклист {result.Phase} по заявке {result.OrderId} сохранён: {folder}");
+                    if (result.Phase == ChecklistPhaseNames.Final)
+                    {
+                        WindowsNotifications.Show("Чеклист после ремонта получен",
+                            "Чеклист сохранён в папке заявки: " + folder,
+                            () => ReportService.OpenReportsDirectory());
+                    }
+                    RefreshJobsView();
+                }
+                else
+                {
+                    AppLog.Info($"Дубликат чеклиста {result.Phase} по заявке {result.OrderId} отброшен");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Не удалось обработать чеклист от мастера", ex);
+        }
+        _ = SendAckSafeAsync(message.JobId, message.MessageId);
     }
 
     /// <summary>Заявку удалили (мастер или другой менеджер) — убираем её отовсюду:

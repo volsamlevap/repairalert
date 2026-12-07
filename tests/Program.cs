@@ -752,6 +752,22 @@ Assert(pinRoundTrip is not null && pinRoundTrip.Type == MessageTypes.ChatPin &&
 var unpinRoundTrip = AppMessage.FromJson(AppMessage.ChatPinned("general", "msg-4", false).ToJson());
 Assert(unpinRoundTrip is not null && unpinRoundTrip.Reason == "unpin", "открепление передаётся признаком unpin");
 
+// Чеклисты (2.46): JSON результата едет в Text, новых полей в AppMessage нет — подпись как раньше
+var checklistMessage = AppMessage.Checklist("client-1:job-5", MessageTypes.ChecklistIntake,
+    "{\"orderId\":\"job-5\",\"phase\":\"intake\",\"savedAt\":\"2026-12-07T14:05:22+03:00\"}", "chk-1");
+Assert(checklistMessage.Type == "checklist_intake" && checklistMessage.Sender == "Мастер" &&
+       checklistMessage.MessageId == "chk-1", "чеклист-сообщение несёт тип, отправителя и id");
+var checklistRoundTrip = AppMessage.FromJson(checklistMessage.ToJson());
+Assert(checklistRoundTrip is not null && checklistRoundTrip.Type == MessageTypes.ChecklistIntake &&
+       checklistRoundTrip.JobId == "client-1:job-5" && checklistRoundTrip.Text.Contains("job-5"),
+    "чеклист-сообщение переживает сериализацию с JSON внутри Text");
+var checklistSigned = AppMessage.Checklist("client-1:job-5", MessageTypes.ChecklistFinal, checklistMessage.Text, "chk-2");
+checklistSigned.Sig = SecurityService.Sign(secretB, checklistSigned);
+Assert(SecurityService.Verify(secretB, checklistSigned), "подписанный чеклист проходит проверку у получателя");
+var checklistTampered = AppMessage.FromJson(checklistSigned.ToJson())!;
+checklistTampered.Text = checklistTampered.Text.Replace("intake", "tampered");
+Assert(!SecurityService.Verify(secretB, checklistTampered), "подмена JSON чеклиста обнаруживается по подписи HMAC");
+
 var recentMasters = new List<string>();
 RecentMastersLogic.Remember(recentMasters, "192.168.0.12");
 RecentMastersLogic.Remember(recentMasters, "100.64.0.2");

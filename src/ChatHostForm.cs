@@ -383,6 +383,19 @@ internal abstract class ChatHostForm : BaseWindow
     }
 
     /// <summary>
+    /// Служебное сообщение с ACK и повторами в общей очереди (2.46, чеклисты): без записи
+    /// в историю чата и без файла; лежит в outbox, переживает перезапуск, дедупликация —
+    /// на получателе по содержимому. Очередь движется вперёд даже если оно застряло (2.44).
+    /// </summary>
+    protected void QueueDataMessage(string sessionId, AppMessage message)
+    {
+        _outbox.Add(new OutgoingChatMessage { SessionId = sessionId, Message = message });
+        PersistSession();
+        UpdateQueueStatus();
+        _ = FlushOutboxAsync();
+    }
+
+    /// <summary>
     /// Загрузка с телефона по QR-коду в чат sessionId (2.40). Чат фиксируется здесь, при
     /// создании сессии; телефон его не выбирает. Готовый файл сохраняется в «Полученные файлы»
     /// этого компьютера и уходит в чат обычным механизмом вложений — как файл со скрепки.
@@ -1017,7 +1030,7 @@ internal abstract class ChatHostForm : BaseWindow
         _ = SendAckSafeAsync(sessionId, messageId);
     }
 
-    private async Task SendAckSafeAsync(string sessionId, string messageId)
+    protected async Task SendAckSafeAsync(string sessionId, string messageId)
     {
         try { await SendSessionAckAsync(sessionId, messageId); }
         catch { }
