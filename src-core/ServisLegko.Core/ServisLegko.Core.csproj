@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Ядро модуля «Чеклист iPhone»: без WPF/WinForms, без Windows-специфики.
+         Лежит отдельно ради будущего переноса программы на macOS (Avalonia) и iOS. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ServisLegko.Core</RootNamespace>
+    <AssemblyName>ServisLegko.Core</AssemblyName>
+    <EnableWindowsTargeting>false</EnableWindowsTargeting>
+  </PropertyGroup>
+
+</Project>

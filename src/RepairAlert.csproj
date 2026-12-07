@@ -22,4 +22,8 @@
     <!-- QR-код для загрузки файлов с телефона (MIT, без System.Drawing) -->
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Модуль «Чеклист iPhone»: ядро без WPF (2.46), готовится к переносу на macOS -->
+    <ProjectReference Include="..\src-core\ServisLegko.Core\ServisLegko.Core.csproj" />
+  </ItemGroup>
 </Project>

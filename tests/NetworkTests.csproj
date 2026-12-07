@@ -9,6 +9,9 @@
     <!-- Отдельный тест загрузки с телефона — свой проект в подпапке, сюда его файлы не берём -->
     <Compile Remove="MobileUploadTests/**" />
     <None Remove="MobileUploadTests/**" />
+    <!-- Тесты ядра чеклиста (ServisLegko.Core) — тоже свой проект в подпапке -->
+    <Compile Remove="ChecklistTests/**" />
+    <None Remove="ChecklistTests/**" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../src/Protocol.cs" Link="Protocol.cs" />
