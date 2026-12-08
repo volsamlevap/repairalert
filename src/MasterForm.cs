@@ -2423,7 +2423,7 @@ internal sealed class MasterForm : ChatHostForm
                 return;
             }
             var window = new ChecklistIntakeWindow(
-                job.CurrentJobId, job.Device, job.Serial,
+                job.CurrentJobId, job.Device, job.Serial, job.Password,
                 () => ChecklistDeliver(state, job, ChecklistPhaseNames.Intake),
                 result =>
                 {

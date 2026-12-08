@@ -117,6 +117,11 @@ public static class LiquidIndicatorNames
     public const string NotOpened = "notOpened";
     public const string Clean = "clean";
     public const string Triggered = "triggered";
+    // Приёмка 2.47+: мастер отмечает только внешние признаки влаги;
+    // статус самих датчиков («не разбирался / не сработали / сработали»)
+    // выбирается в проверке после ремонта, перед выдачей
+    public const string Signs = "signs";
+    public const string NoSigns = "noSigns";
 
     public static string FromEnum(LiquidIndicator value) => value switch
     {

@@ -110,7 +110,12 @@ public static class ChecklistPdfBuilder
         if (device.Memory.Length > 0) model += (model.Length > 0 ? ", " : "") + device.Memory;
         if (model.Length > 0) lines.Add("Устройство: " + model);
         if (device.Imei.Length > 0) lines.Add("IMEI / серийный номер: " + device.Imei);
-        lines.Add("Датчики влаги: " + (device.LiquidIndicator switch
+        // Влага двумя строками (2.47): внешние признаки — из приёмки,
+        // статус самих датчиков — из проверки перед выдачей
+        if (intake?.Device.LiquidIndicator is LiquidIndicatorNames.Signs or LiquidIndicatorNames.NoSigns)
+            lines.Add("Внешние признаки влаги (приёмка): " +
+                      (intake.Device.LiquidIndicator == LiquidIndicatorNames.Signs ? "есть" : "нет"));
+        lines.Add("Датчики влаги (перед выдачей): " + (device.LiquidIndicator switch
         {
             LiquidIndicatorNames.Clean => "не сработали",
             LiquidIndicatorNames.Triggered => "сработали",
@@ -151,7 +156,8 @@ public static class ChecklistPdfBuilder
             {
                 header.Cell().Element(HeaderCell).Text("Пункт").Bold();
                 header.Cell().Element(HeaderCell).AlignCenter().Text("Приём").Bold();
-                header.Cell().Element(HeaderCell).AlignCenter().Text("После").Bold();
+                header.Cell().Element(c => HeaderCell(c).BorderLeft(0.5f).BorderColor(Colors.Black))
+                    .AlignCenter().Text("После").Bold();
                 header.Cell().Element(HeaderCell).AlignCenter().Text("Итог").Bold();
             });
 
@@ -181,7 +187,9 @@ public static class ChecklistPdfBuilder
                 });
                 table.Cell().Element(CellStyle).AlignCenter().AlignMiddle()
                     .Element(c => StatusMark(c, intakeItem?.StateValue() ?? ItemState.Empty, isDefect));
-                table.Cell().Element(CellStyle).AlignCenter().AlignMiddle()
+                // граница «было | стало»: колонка «После» отделена вертикальной линией (2.47)
+                table.Cell().Element(c => CellStyle(c).BorderLeft(0.5f).BorderColor(Colors.Black))
+                    .AlignCenter().AlignMiddle()
                     .Element(c => StatusMark(c, item.StateValue(), isDefect));
                 table.Cell().Element(CellStyle).AlignCenter().AlignMiddle()
                     .Element(c => OutcomeMark(c, label, isDefect));
@@ -213,10 +221,11 @@ public static class ChecklistPdfBuilder
 
     private static void OutcomeMark(IContainer container, ComparisonLabel label, bool defectRow)
     {
+        // «Не устранено» не печатаем (2.47): пункт могло и не требоваться чинить,
+        // а «НЕИСПР.» в обеих колонках и так видно
         var text = label switch
         {
             ComparisonLabel.Fixed => "Устранено",
-            ComparisonLabel.NotFixed => "Не устранено",
             ComparisonLabel.NewDefect => "▲ НОВЫЙ ДЕФЕКТ",
             _ => ""
         };

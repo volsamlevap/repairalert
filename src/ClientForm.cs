@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ServisLegko.Core;
 using ServisLegko.Core.Checklist;
 
 namespace RepairAlert;
@@ -609,7 +610,7 @@ internal sealed class ClientForm : ChatHostForm
             FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 0, 0, 4)
         });
-        panel.Children.Add(Ui.Note("Опишите проблему — мастер увидит заявку сразу, как только будет связь. Можно работать сразу с несколькими ремонтами."));
+        panel.Children.Add(Ui.Note("Дефект — опишите, что случилось с устройством. Мастер увидит заявку сразу, как только будет связь. Можно работать сразу с несколькими ремонтами."));
         var input = new TextBox
         {
             AcceptsReturn = true,
@@ -626,15 +627,137 @@ internal sealed class ClientForm : ChatHostForm
         var detailsGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         detailsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         detailsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        detailsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        detailsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        detailsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (var i = 0; i < 6; i++)
+            detailsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        StackPanel Labeled(string label, Control field)
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
+            {
+                Text = label, FontSize = 11, Foreground = Ui.Muted, Margin = new Thickness(2, 0, 0, 2)
+            });
+            stack.Children.Add(field);
+            return stack;
+        }
+        // Список + «Другое»: при выборе «Другое» под списком появляется поле ручного ввода (2.47)
+        (StackPanel host, ComboBox combo, TextBox other) ComboWithOther(string label, string[] items,
+            string otherAutomationName)
+        {
+            var host = new StackPanel();
+            host.Children.Add(new TextBlock
+            {
+                Text = label, FontSize = 11, Foreground = Ui.Muted, Margin = new Thickness(2, 0, 0, 2)
+            });
+            var combo = new ComboBox { MinHeight = 34 };
+            foreach (var item in items) combo.Items.Add(item);
+            combo.SelectedIndex = 0;
+            var other = new TextBox { MinHeight = 30, Margin = new Thickness(0, 4, 0, 0), MaxLength = 40, Visibility = Visibility.Collapsed };
+            System.Windows.Automation.AutomationProperties.SetName(other, otherAutomationName);
+            combo.SelectionChanged += (_, _) =>
+                other.Visibility = combo.SelectedItem as string == "Другое" ? Visibility.Visible : Visibility.Collapsed;
+            host.Children.Add(combo);
+            host.Children.Add(other);
+            return (host, combo, other);
+        }
+
+        var (typeStack, typeCombo, typeOther) = ComboWithOther("Тип устройства",
+            new[] { "—", "Телефон", "Ноутбук", "ПК", "Планшет", "Смарт-часы", "Приставка", "Геймпад", "Другое" },
+            "Тип устройства (другое)");
+        typeStack.Margin = new Thickness(0, 0, 5, 0);
+        detailsGrid.Children.Add(typeStack);
+        // Популярные бренды: телефоны, ноутбуки/ПК, приставки. «Другое» — вручную
+        var (brandStack, brandCombo, brandOther) = ComboWithOther("Бренд",
+            new[] { "—", "Apple", "Samsung", "Xiaomi", "Huawei", "Honor", "OPPO", "vivo", "realme",
+                    "OnePlus", "Google", "Nokia", "Lenovo", "HP", "Dell", "ASUS", "Acer", "MSI",
+                    "Sony", "LG", "Meizu", "ZTE", "Tecno", "Infinix", "PlayStation", "Xbox", "Nintendo", "Другое" },
+            "Бренд (другой)");
+        brandStack.Margin = new Thickness(5, 0, 0, 0);
+        Grid.SetColumn(brandStack, 1);
+        detailsGrid.Children.Add(brandStack);
+
+        var modelInput = new TextBox { MinHeight = 34, Margin = new Thickness(0, 0, 5, 0), MaxLength = 80 };
+        System.Windows.Automation.AutomationProperties.SetName(modelInput, "Модель устройства");
+        var modelStack = Labeled("Модель (необязательно)", modelInput);
+        Grid.SetRow(modelStack, 1);
+        detailsGrid.Children.Add(modelStack);
+        var colorInput = new TextBox { MinHeight = 34, Margin = new Thickness(5, 0, 0, 0), MaxLength = 40 };
+        System.Windows.Automation.AutomationProperties.SetName(colorInput, "Цвет устройства");
+        var colorStack = Labeled("Цвет (необязательно)", colorInput);
+        Grid.SetRow(colorStack, 1);
+        Grid.SetColumn(colorStack, 1);
+        detailsGrid.Children.Add(colorStack);
+
         var clientInput = new TextBox { MinHeight = 34, Margin = new Thickness(0, 0, 5, 0), MaxLength = 80 };
         System.Windows.Automation.AutomationProperties.SetName(clientInput, "Клиент");
-        var deviceInput = new TextBox { MinHeight = 34, Margin = new Thickness(5, 0, 0, 0), MaxLength = 80 };
-        System.Windows.Automation.AutomationProperties.SetName(deviceInput, "Устройство");
-        var serialInput = new TextBox { MinHeight = 34, Margin = new Thickness(0, 0, 5, 0), MaxLength = 80 };
+        var clientStack = Labeled("Клиент (необязательно)", clientInput);
+        Grid.SetRow(clientStack, 2);
+        detailsGrid.Children.Add(clientStack);
+        var serialInput = new TextBox { MinHeight = 34, Margin = new Thickness(5, 0, 0, 0), MaxLength = 80 };
         System.Windows.Automation.AutomationProperties.SetName(serialInput, "Серийный номер или IMEI");
+        var serialStack = Labeled("Серийный № / IMEI (необязательно)", serialInput);
+        Grid.SetRow(serialStack, 2);
+        Grid.SetColumn(serialStack, 1);
+        detailsGrid.Children.Add(serialStack);
+
+        var passwordInput = new TextBox { MinHeight = 34, Margin = new Thickness(0, 0, 5, 0), MaxLength = 80 };
+        System.Windows.Automation.AutomationProperties.SetName(passwordInput, "Пароль устройства");
+        var passwordStack = Labeled("Пароль / PIN (необязательно)", passwordInput);
+        Grid.SetRow(passwordStack, 3);
+        detailsGrid.Children.Add(passwordStack);
+
+        // Графический ключ Android: рисуется на сетке 3×3 со стрелками (2.47)
+        int[]? pattern = null;
+        var patternButton = Ui.ActionButton("Нарисовать ключ…", "WhiteButton");
+        patternButton.MinHeight = 34;
+        patternButton.Height = 34;
+        patternButton.FontSize = 12;
+        patternButton.ToolTip = "Графический ключ Android: сетка 3×3, линии со стрелками";
+        var patternPreview = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = Ui.Accent,
+            Margin = new Thickness(2, 4, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed
+        };
+        var patternClear = new TextBlock
+        {
+            Text = " ✕ убрать",
+            FontSize = 12,
+            Foreground = Ui.Muted,
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        patternClear.MouseLeftButtonDown += (_, _) =>
+        {
+            pattern = null;
+            patternPreview.Visibility = Visibility.Collapsed;
+        };
+        patternButton.Click += (_, _) =>
+        {
+            var drawn = PatternLockWindow.ShowFor(this, pattern);
+            if (drawn is null) return;
+            pattern = drawn.ToArray();
+            patternPreview.Text = "Ключ: " + string.Join(" → ", pattern) + " · используется вместо пароля";
+            patternPreview.Visibility = Visibility.Visible;
+        };
+        var patternStack = new StackPanel { Margin = new Thickness(5, 0, 0, 0) };
+        patternStack.Children.Add(new TextBlock
+        {
+            Text = "Графический ключ (Android)", FontSize = 11, Foreground = Ui.Muted, Margin = new Thickness(2, 0, 0, 2)
+        });
+        patternStack.Children.Add(patternButton);
+        patternStack.Children.Add(patternPreview);
+        Grid.SetRow(patternStack, 3);
+        Grid.SetColumn(patternStack, 1);
+        detailsGrid.Children.Add(patternStack);
+
+        var appearanceInput = new TextBox { MinHeight = 34, MaxLength = 200 };
+        System.Windows.Automation.AutomationProperties.SetName(appearanceInput, "Внешний вид устройства");
+        var appearanceStack = Labeled("Внешний вид: царапины, сколы (необязательно)", appearanceInput);
+        Grid.SetRow(appearanceStack, 4);
+        Grid.SetColumnSpan(appearanceStack, 2);
+        detailsGrid.Children.Add(appearanceStack);
+
         var urgentBox = new CheckBox
         {
             Content = "Срочная заявка",
@@ -657,31 +780,7 @@ internal sealed class ClientForm : ChatHostForm
         };
         urgentBox.Checked += (_, _) => urgentPill.Background = urgentSoftActive;
         urgentBox.Unchecked += (_, _) => urgentPill.Background = urgentSoft;
-        StackPanel Labeled(string label, Control field)
-        {
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock
-            {
-                Text = label, FontSize = 11, Foreground = Ui.Muted, Margin = new Thickness(2, 0, 0, 2)
-            });
-            stack.Children.Add(field);
-            return stack;
-        }
-        var clientStack = Labeled("Клиент (необязательно)", clientInput);
-        detailsGrid.Children.Add(clientStack);
-        var deviceStack = Labeled("Устройство (необязательно)", deviceInput);
-        Grid.SetColumn(deviceStack, 1);
-        detailsGrid.Children.Add(deviceStack);
-        var serialStack = Labeled("Серийный № / IMEI (необязательно)", serialInput);
-        Grid.SetRow(serialStack, 1);
-        detailsGrid.Children.Add(serialStack);
-        var passwordInput = new TextBox { MinHeight = 34, Margin = new Thickness(5, 0, 0, 0), MaxLength = 80 };
-        System.Windows.Automation.AutomationProperties.SetName(passwordInput, "Пароль устройства");
-        var passwordStack = Labeled("Пароль устройства (необязательно)", passwordInput);
-        Grid.SetRow(passwordStack, 1);
-        Grid.SetColumn(passwordStack, 1);
-        detailsGrid.Children.Add(passwordStack);
-        Grid.SetRow(urgentPill, 2);
+        Grid.SetRow(urgentPill, 5);
         Grid.SetColumnSpan(urgentPill, 2);
         detailsGrid.Children.Add(urgentPill);
         panel.Children.Add(detailsGrid);
@@ -826,9 +925,34 @@ internal sealed class ClientForm : ChatHostForm
         panel.Children.Add(buttons);
         send.Click += async (_, _) =>
         {
-            var details = new JobDetails(clientInput.Text.Trim(), deviceInput.Text.Trim(),
-                serialInput.Text.Trim(), urgentBox.IsChecked == true, passwordInput.Text.Trim());
-            if (await SendJobAsync(input.Text.Trim(), details) is not string jobId) return;
+            // Устройство собирается из частей: «Телефон Apple iPhone 16 Pro · чёрный».
+            // На проводе это по-прежнему одна строка Device — протокол не меняется (2.47)
+            string ComboValue(ComboBox combo, TextBox other) => (combo.SelectedItem as string) switch
+            {
+                null or "—" => "",
+                "Другое" => other.Text.Trim(),
+                var selected => selected
+            };
+            var deviceText = string.Join(' ', new[]
+                {
+                    ComboValue(typeCombo, typeOther),
+                    ComboValue(brandCombo, brandOther),
+                    modelInput.Text.Trim()
+                }
+                .Where(part => part.Length > 0));
+            if (colorInput.Text.Trim().Length > 0)
+                deviceText += (deviceText.Length > 0 ? " · " : "") + colorInput.Text.Trim();
+            // графический ключ едет в поле пароля с префиксом pattern: (PatternLockCode)
+            var passwordWire = pattern is { Length: > 0 }
+                ? PatternLockCode.Encode(pattern)
+                : passwordInput.Text.Trim();
+            // внешний вид — отдельной строкой в описании заявки
+            var text = input.Text.Trim();
+            if (appearanceInput.Text.Trim().Length > 0)
+                text += (text.Length > 0 ? "\n" : "") + "Внешний вид: " + appearanceInput.Text.Trim();
+            var details = new JobDetails(clientInput.Text.Trim(), deviceText,
+                serialInput.Text.Trim(), urgentBox.IsChecked == true, passwordWire);
+            if (await SendJobAsync(text, details) is not string jobId) return;
             CloseSheet();
             // Все вложения новой заявки — одно сообщение в чате заявки
             var files = attachments.ToList();
@@ -2061,7 +2185,10 @@ internal sealed class ClientForm : ChatHostForm
         if (client.Length > 0) parts.Add("Клиент: " + client);
         if (device.Length > 0) parts.Add("Устройство: " + device);
         if (serial.Length > 0) parts.Add("SN/IMEI: " + serial);
-        if (password.Length > 0) parts.Add("Пароль: " + password);
+        if (password.Length > 0)
+            parts.Add(PatternLockCode.IsPattern(password)
+                ? "Графический ключ: " + PatternLockCode.Format(password)
+                : "Пароль: " + password);
         return string.Join("  ·  ", parts);
     }
 

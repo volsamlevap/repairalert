@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using ServisLegko.Core;
 using ServisLegko.Core.Checklist;
 
 namespace RepairAlert;
@@ -46,16 +47,18 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
     private readonly string _modelFromJob;
     private readonly string _imeiFromJob;
+    private readonly string _passwordFromJob;
     private TextBox? _modelBox;      // null — модель пришла из заявки и показана текстом
     private TextBox? _imeiBox;       // null — IMEI из заявки
     private TextBox _batteryBox = null!;
     private Button _simPresent = null!;
     private Button _simAbsent = null!;
     private string _simTray = "";    // "" | "SIM-лоток есть" | "SIM-лотка нет (только eSIM)"
-    private Button _liquidNotOpened = null!;
-    private Button _liquidClean = null!;
-    private Button _liquidTriggered = null!;
-    private LiquidIndicator _liquid = LiquidIndicator.NotOpened;
+    // Приёмка 2.47: только ВНЕШНИЕ признаки влаги; статус самих датчиков
+    // («не разбирался / не сработали / сработали») выбирается перед выдачей
+    private Button _signsYes = null!;
+    private Button _signsNo = null!;
+    private string _signs = "";      // "" | "signs" | "noSigns" (LiquidIndicatorNames)
     private int _photos;
     private int _videos;
 
@@ -67,6 +70,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         string orderId,
         string modelFromJob,
         string imeiFromJob,
+        string passwordFromJob,
         Func<Func<string, string, Task<string?>>> deliverFactory,
         Action<ChecklistResult> onSaved)
     {
@@ -74,6 +78,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         _orderId = orderId;
         _modelFromJob = modelFromJob.Trim();
         _imeiFromJob = imeiFromJob.Trim();
+        _passwordFromJob = passwordFromJob.Trim();
         _deliverFactory = deliverFactory;
         _saved = onSaved;
 
@@ -165,7 +170,8 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         var grid = new Grid();
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // модель
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // IMEI
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // АКБ / датчики влаги
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // пароль / графический ключ
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // АКБ / признаки влаги
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // SIM-лоток
         card.Child = grid;
 
@@ -213,6 +219,15 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             grid.Children.Add(p);
         }
 
+        // Пароль / графический ключ из заявки — крупно, чтобы мастер сразу
+        // разблокировал устройство и проверил все узлы (2.47)
+        if (_passwordFromJob.Length > 0)
+        {
+            var passwordBlock = BuildPasswordBlock();
+            Grid.SetRow(passwordBlock, 2);
+            grid.Children.Add(passwordBlock);
+        }
+
         var row3 = new Grid();
         row3.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row3.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
@@ -225,19 +240,19 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             SaveDraft();
         };
         row3.Children.Add(Labeled("Ёмкость АКБ, %", _batteryBox));
-        var liquidPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
-        liquidPanel.Children.Add(ChecklistUi.MutedText("Датчики влаги", 11));
-        var liquidButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
-        _liquidNotOpened = LiquidButton("Не разбирался", LiquidIndicator.NotOpened);
-        _liquidClean = LiquidButton("Не сработали", LiquidIndicator.Clean);
-        _liquidTriggered = LiquidButton("Сработали", LiquidIndicator.Triggered);
-        liquidButtons.Children.Add(_liquidNotOpened);
-        liquidButtons.Children.Add(_liquidClean);
-        liquidButtons.Children.Add(_liquidTriggered);
-        liquidPanel.Children.Add(liquidButtons);
-        Grid.SetColumn(liquidPanel, 1);
-        row3.Children.Add(liquidPanel);
-        Grid.SetRow(row3, 2);
+        // На приёмке — только внешние признаки влаги (потёки, окислы в разъёмах);
+        // статус датчиков выбирается в проверке после ремонта (2.47)
+        var signsPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
+        signsPanel.Children.Add(ChecklistUi.MutedText("Внешние признаки попадания влаги", 11));
+        var signsButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        _signsYes = SignsButton("Есть", LiquidIndicatorNames.Signs);
+        _signsNo = SignsButton("Нет", LiquidIndicatorNames.NoSigns);
+        signsButtons.Children.Add(_signsYes);
+        signsButtons.Children.Add(_signsNo);
+        signsPanel.Children.Add(signsButtons);
+        Grid.SetColumn(signsPanel, 1);
+        row3.Children.Add(signsPanel);
+        Grid.SetRow(row3, 3);
         grid.Children.Add(row3);
 
         // SIM-лоток вместо свободной «Комплектности»: что проверяем на приёмке —
@@ -251,13 +266,48 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         simButtons.Children.Add(_simAbsent);
         simPanel.Children.Add(simButtons);
         var simLabeled = simPanel;
-        Grid.SetRow(simLabeled, 3);
+        Grid.SetRow(simLabeled, 4);
         grid.Children.Add(simLabeled);
 
         Grid.SetRow(card, 1);
         root.Children.Add(card);
-        PaintLiquid();
+        PaintSigns();
         PaintSim();
+    }
+
+    /// <summary>Крупный блок доступа к устройству: цифровой пароль текстом,
+    /// графический ключ — картинкой на сетке 3×3 со стрелками (2.47).</summary>
+    private FrameworkElement BuildPasswordBlock()
+    {
+        if (PatternLockCode.TryParse(_passwordFromJob, out var dots))
+        {
+            var patternPanel = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
+            patternPanel.Children.Add(ChecklistUi.MutedText("Графический ключ Android", 11));
+            var patternRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            patternRow.Children.Add(PatternLockDrawing.Build(dots, 132,
+                ChecklistUi.MutedBrush, ChecklistUi.AccentBrush, ChecklistUi.AccentBrush));
+            patternRow.Children.Add(new TextBlock
+            {
+                Text = string.Join(" → ", dots),
+                FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = ChecklistUi.TextBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(16, 0, 0, 0)
+            });
+            patternPanel.Children.Add(patternRow);
+            return patternPanel;
+        }
+        var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
+        panel.Children.Add(ChecklistUi.MutedText("Пароль от устройства", 11));
+        panel.Children.Add(new TextBlock
+        {
+            Text = _passwordFromJob,
+            FontSize = 24,
+            FontWeight = FontWeights.Bold,
+            Foreground = ChecklistUi.TextBrush
+        });
+        return panel;
     }
 
     private Button SimButton(string text, string value)
@@ -292,7 +342,8 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         button.Foreground = active ? Brushes.White : ChecklistUi.MutedBrush;
     }
 
-    private Button LiquidButton(string text, LiquidIndicator value)
+    /// <summary>Кнопка выбора признаков влаги; повторное нажатие снимает выбор.</summary>
+    private Button SignsButton(string text, string value)
     {
         var button = new Button
         {
@@ -304,31 +355,24 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         };
         button.Click += (_, _) =>
         {
-            _liquid = value;
-            PaintLiquid();
+            _signs = _signs == value ? "" : value;
+            PaintSigns();
             SaveDraft();
         };
         return button;
     }
 
-    private void PaintLiquid()
+    private void PaintSigns()
     {
-        PaintLiquidButton(_liquidNotOpened, LiquidIndicator.NotOpened);
-        PaintLiquidButton(_liquidClean, LiquidIndicator.Clean);
-        PaintLiquidButton(_liquidTriggered, LiquidIndicator.Triggered);
+        // «Есть» — оранжевая (признак, ещё не приговор: датчики смотрят перед выдачей),
+        // «Нет» — зелёная
+        PaintSignsButton(_signsYes, _signs == LiquidIndicatorNames.Signs, ChecklistUi.WarnBrush);
+        PaintSignsButton(_signsNo, _signs == LiquidIndicatorNames.NoSigns, ChecklistUi.OkBrush);
     }
 
-    /// <summary>Цвета по смыслу: «не сработали» — зелёная, «сработали» — красная,
-    /// «не разбирался» — спокойный серый (не тёмный).</summary>
-    private void PaintLiquidButton(Button button, LiquidIndicator value)
+    private static void PaintSignsButton(Button button, bool active, Brush activeBrush)
     {
-        var active = _liquid == value;
-        button.Background = active ? value switch
-        {
-            LiquidIndicator.Clean => ChecklistUi.OkBrush,
-            LiquidIndicator.Triggered => ChecklistUi.BadBrush,
-            _ => ChecklistUi.MutedBrush
-        } : ChecklistUi.FieldBg;
+        button.Background = active ? activeBrush : ChecklistUi.FieldBg;
         button.Foreground = active ? Brushes.White : ChecklistUi.MutedBrush;
     }
 
@@ -695,7 +739,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             // цвет и память вписывает менеджер в поле «Устройство» заявки — в модель они уже входят
             Imei = _imeiBox is not null ? _imeiBox.Text.Trim() : _imeiFromJob,
             BatteryPercent = Battery() is int b and >= 1 and <= 100 ? b : null,
-            LiquidIndicator = LiquidIndicatorNames.FromEnum(_liquid),
+            LiquidIndicator = _signs, // внешние признаки влаги: "signs" / "noSigns" / ""
             Accessories = _simTray
         },
         Items = ChecklistRules.BuildItems(_config, _states, _comments, _failedParts),
@@ -747,12 +791,16 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
                 if (_modelBox is not null && data.Device.Model.Length > 0) _modelBox.Text = data.Device.Model;
                 if (_imeiBox is not null) _imeiBox.Text = data.Device.Imei;
                 _batteryBox.Text = data.Device.BatteryPercent?.ToString() ?? "";
-                _liquid = data.Device.LiquidIndicator switch
+                _signs = data.Device.LiquidIndicator switch
                 {
-                    LiquidIndicatorNames.Clean => LiquidIndicator.Clean,
-                    LiquidIndicatorNames.Triggered => LiquidIndicator.Triggered,
-                    _ => LiquidIndicator.NotOpened
+                    LiquidIndicatorNames.Signs => LiquidIndicatorNames.Signs,
+                    LiquidIndicatorNames.NoSigns => LiquidIndicatorNames.NoSigns,
+                    // черновики 2.46: «сработали» — это и есть видимые признаки влаги;
+                    // «не разбирался»/«не сработали» в признаки не переводим — пусть отметит заново
+                    LiquidIndicatorNames.Triggered => LiquidIndicatorNames.Signs,
+                    _ => ""
                 };
+                PaintSigns();
                 // совместимость: в старых черновиках тут была свободная «Комплектность» текстом
                 _simTray = data.Device.Accessories;
                 PaintSim();
@@ -909,6 +957,14 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
             _commentBox = ChecklistUi.Field();
             _commentBox.TextChanged += (_, _) => window.OnCommentChanged(config.Id, _commentBox.Text);
+            // Esc сворачивает поле комментария и возвращает фокус на кнопки пункта
+            _commentBox.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Escape) return;
+                ShowComment(false);
+                Triplet.FocusOk();
+                e.Handled = true;
+            };
             _commentHost = new Border
             {
                 Visibility = Visibility.Collapsed,

@@ -27,10 +27,12 @@ public static class ChecklistComparison
         return ComparisonLabel.None; // ok → ok
     }
 
+    /// <summary>«Не устранено» специально без текста (2.47): было ✕ и осталось ✕ — это не
+    /// всегда задача ремонта (пункт могли и не чинить), отдельный статус сбивал мастера.
+    /// В отчёте и так видно «НЕИСПР.» в обеих колонках.</summary>
     public static string Title(ComparisonLabel label) => label switch
     {
         ComparisonLabel.Fixed => "Устранено",
-        ComparisonLabel.NotFixed => "Не устранено",
         ComparisonLabel.NewDefect => "Новый дефект",
         _ => ""
     };

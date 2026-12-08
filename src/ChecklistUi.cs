@@ -79,9 +79,9 @@ internal static class ChecklistUi
         Padding = new Thickness(10, 7, 10, 7)
     };
 
-    /// <summary>Серая подсказка внутри пустого поля — исчезает при вводе.
-    /// Отступ подсказки повторяет отступ текста поля (Padding + рамка), чтобы
-    /// первая буква подсказки стояла ровно там, где появится курсор.</summary>
+    /// <summary>Серая подсказка внутри пустого поля — исчезает при вводе и при фокусе
+    /// (иначе курсор встаёт прямо на первую букву подсказки и они сливаются).
+    /// Отступ подсказки повторяет отступ текста поля (Padding + рамка).</summary>
     public static Grid WithPlaceholder(TextBox box, string placeholder)
     {
         var hint = new TextBlock
@@ -93,8 +93,11 @@ internal static class ChecklistUi
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(11, 0, 0, 0)
         };
-        void Sync() => hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        void Sync() => hint.Visibility =
+            box.Text.Length == 0 && !box.IsFocused ? Visibility.Visible : Visibility.Collapsed;
         box.TextChanged += (_, _) => Sync();
+        box.GotFocus += (_, _) => Sync();
+        box.LostFocus += (_, _) => Sync();
         Sync();
         var grid = new Grid();
         grid.Children.Add(box);

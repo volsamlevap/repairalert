@@ -49,6 +49,10 @@ internal sealed class ChecklistFinalWindow : BaseWindow
     private TextBlock _photoCount = null!;
     private int _photos;
     private int _videos;
+    private Button _liquidNotOpened = null!;
+    private Button _liquidClean = null!;
+    private Button _liquidTriggered = null!;
+    private string _liquidName = LiquidIndicatorNames.NotOpened;
 
     public ChecklistFinalWindow(
         string orderId,
@@ -130,21 +134,40 @@ internal sealed class ChecklistFinalWindow : BaseWindow
         var modelLine = device.Model +
                         (device.Color.Length > 0 ? " · " + device.Color : "") +
                         (device.Memory.Length > 0 ? " · " + device.Memory : "");
-        grid.Children.Add(new TextBlock
+        var deviceStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        deviceStack.Children.Add(new TextBlock
         {
             Text = modelLine.Length > 0 ? modelLine : "Устройство",
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
             Foreground = ChecklistUi.TextBrush,
-            VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
-        var imei = ChecklistUi.MutedText(
-            (device.Imei.Length > 0 ? "IMEI " + device.Imei : "IMEI не указан") +
-            " · Датчики влаги: " + LiquidTitle(device.LiquidIndicator), 12);
-        imei.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(imei, 1);
-        grid.Children.Add(imei);
+        // признаки влаги, отмеченные на приёмке (2.47), — просто напоминание текстом
+        var signsNote = device.LiquidIndicator switch
+        {
+            LiquidIndicatorNames.Signs => " · признаки влаги при приёмке: есть",
+            LiquidIndicatorNames.NoSigns => " · признаков влаги при приёмке не было",
+            _ => ""
+        };
+        deviceStack.Children.Add(ChecklistUi.MutedText(
+            (device.Imei.Length > 0 ? "IMEI " + device.Imei : "IMEI не указан") + signsNote, 12));
+        grid.Children.Add(deviceStack);
+
+        // Датчики влаги — статус логичен именно перед выдачей, поэтому выбирается здесь,
+        // в проверке после ремонта, а не на приёмке (2.47)
+        var liquidPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        liquidPanel.Children.Add(ChecklistUi.MutedText("Датчики влаги", 11));
+        var liquidButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        _liquidNotOpened = LiquidButton("Не разбирался", LiquidIndicatorNames.NotOpened);
+        _liquidClean = LiquidButton("Не сработали", LiquidIndicatorNames.Clean);
+        _liquidTriggered = LiquidButton("Сработали", LiquidIndicatorNames.Triggered);
+        liquidButtons.Children.Add(_liquidNotOpened);
+        liquidButtons.Children.Add(_liquidClean);
+        liquidButtons.Children.Add(_liquidTriggered);
+        liquidPanel.Children.Add(liquidButtons);
+        Grid.SetColumn(liquidPanel, 1);
+        grid.Children.Add(liquidPanel);
 
         // АКБ: было → стало (ТЗ раздел 9)
         var battery = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -182,12 +205,47 @@ internal sealed class ChecklistFinalWindow : BaseWindow
         root.Children.Add(card);
     }
 
-    private static string LiquidTitle(string name) => name switch
+    // ---------- Датчики влаги (выбираются перед выдачей, 2.47) ----------
+
+    private Button LiquidButton(string text, string name)
     {
-        LiquidIndicatorNames.Clean => "не сработали",
-        LiquidIndicatorNames.Triggered => "сработали",
-        _ => "не актуально (ремонт без вскрытия)"
-    };
+        var button = new Button
+        {
+            Content = text,
+            MinHeight = 30,
+            Padding = new Thickness(10, 2, 10, 2),
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        button.Click += (_, _) =>
+        {
+            _liquidName = name;
+            PaintLiquid();
+            SaveDraft();
+        };
+        return button;
+    }
+
+    private void PaintLiquid()
+    {
+        PaintLiquidButton(_liquidNotOpened, LiquidIndicatorNames.NotOpened);
+        PaintLiquidButton(_liquidClean, LiquidIndicatorNames.Clean);
+        PaintLiquidButton(_liquidTriggered, LiquidIndicatorNames.Triggered);
+    }
+
+    /// <summary>Цвета по смыслу: «не сработали» — зелёная, «сработали» — красная,
+    /// «не разбирался» — спокойный серый.</summary>
+    private void PaintLiquidButton(Button button, string name)
+    {
+        var active = _liquidName == name;
+        button.Background = active ? name switch
+        {
+            LiquidIndicatorNames.Clean => ChecklistUi.OkBrush,
+            LiquidIndicatorNames.Triggered => ChecklistUi.BadBrush,
+            _ => ChecklistUi.MutedBrush
+        } : ChecklistUi.FieldBg;
+        button.Foreground = active ? Brushes.White : ChecklistUi.MutedBrush;
+    }
 
     private void BuildBanner(Grid root)
     {
@@ -282,23 +340,35 @@ internal sealed class ChecklistFinalWindow : BaseWindow
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(115) });
         AddHeaderCell(header, "Пункт", 0);
         AddHeaderCell(header, "При приёмке", 1);
-        AddHeaderCell(header, "После ремонта", 2);
+        AddHeaderCell(header, "После ремонта", 2, divider: true);
         AddHeaderCell(header, "Итог", 3);
         Grid.SetRow(header, 4);
         root.Children.Add(header);
     }
 
-    private static void AddHeaderCell(Grid grid, string text, int column)
+    private static void AddHeaderCell(Grid grid, string text, int column, bool divider = false)
     {
         var cell = new TextBlock
         {
             Text = text,
             FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = ChecklistUi.MutedBrush
+            Foreground = ChecklistUi.MutedBrush,
+            VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetColumn(cell, column);
-        grid.Children.Add(cell);
+        // граница «было | стало» повторяется и в шапке таблицы
+        FrameworkElement hosted = divider
+            ? new Border
+            {
+                BorderBrush = ChecklistUi.LineBrush,
+                BorderThickness = new Thickness(1, 0, 0, 0),
+                Padding = new Thickness(10, 0, 0, 0),
+                Margin = new Thickness(0, 0, 0, 0),
+                Child = cell
+            }
+            : cell;
+        Grid.SetColumn(hosted, column);
+        grid.Children.Add(hosted);
     }
 
     private void BuildRows(Grid root)
@@ -488,6 +558,27 @@ internal sealed class ChecklistFinalWindow : BaseWindow
         if (row.Label == ComparisonLabel.NewDefect) row.ShowComment(true);
         RefreshAll();
         SaveDraft();
+        // ✓/—: фокус сам переходит к следующему неотмеченному пункту. Это не только
+        // ускоряет проход клавишами 1/2/3, но и не даёт фокусу остаться на строке,
+        // которую фильтр «Только отличия» только что скрыл — иначе следующее нажатие
+        // клавиши меняло отметку невидимого пункта (2.47)
+        if (state is ItemState.Ok or ItemState.Na) FocusNextEmpty(row);
+    }
+
+    /// <summary>Фокус на следующий неотмеченный видимый пункт (по кругу).</summary>
+    private void FocusNextEmpty(FinalItemRow current)
+    {
+        var index = _rows.IndexOf(current);
+        if (index < 0) return;
+        for (var step = 1; step <= _rows.Count; step++)
+        {
+            var row = _rows[(index + step) % _rows.Count];
+            if (row.Triplet.State != ItemState.Empty) continue;
+            if (row.Root.Visibility != Visibility.Visible) continue;
+            row.Root.BringIntoView();
+            row.Triplet.FocusOk();
+            return;
+        }
     }
 
     private void OnCommentChanged(string itemId, string text)
@@ -584,7 +675,8 @@ internal sealed class ChecklistFinalWindow : BaseWindow
             Memory = _intake.Device.Memory,
             Imei = _intake.Device.Imei,
             BatteryPercent = Battery() is int b and >= 1 and <= 100 ? b : null,
-            LiquidIndicator = _intake.Device.LiquidIndicator, // только для чтения (ТЗ раздел 5)
+            // датчики влаги выбираются именно на этом этапе, перед выдачей (2.47)
+            LiquidIndicator = _liquidName,
             Accessories = _intake.Device.Accessories
         },
         Items = ChecklistRules.BuildItems(_config, _states, _comments, _failedParts),
@@ -643,7 +735,17 @@ internal sealed class ChecklistFinalWindow : BaseWindow
                 _videos = data.MediaCount.Videos;
                 _batteryBox.Text = data.Device.BatteryPercent?.ToString() ?? "";
                 _masterCommentBox.Text = data.MasterComment ?? "";
+                // восстановить выбор датчиков влаги из черновика
+                if (data.Device.LiquidIndicator is LiquidIndicatorNames.NotOpened
+                        or LiquidIndicatorNames.Clean or LiquidIndicatorNames.Triggered)
+                    _liquidName = data.Device.LiquidIndicator;
             }
+            else if (_intake.Device.LiquidIndicator is LiquidIndicatorNames.Clean or LiquidIndicatorNames.Triggered)
+            {
+                // приёмки 2.46 уже содержали статус датчиков — подставляем его как начальный
+                _liquidName = _intake.Device.LiquidIndicator;
+            }
+            PaintLiquid();
             foreach (var row in _rows) row.SyncFromStates(_states);
         }
         finally
@@ -731,6 +833,10 @@ internal sealed class ChecklistFinalWindow : BaseWindow
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(145) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(115) });
+            // ДВЕ строки обязательно: строка пункта + строка чипов/комментария.
+            // Без второй строки комментарий наползал на кнопки и прятал их (2.47)
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Root.Child = grid;
 
             var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -834,8 +940,18 @@ internal sealed class ChecklistFinalWindow : BaseWindow
             commentButton.Click += (_, _) => window.ToggleComment(this);
             finalHost.Children.Add(commentButton);
             finalHost.Children.Add(Triplet.Element);
-            Grid.SetColumn(finalHost, 2);
-            grid.Children.Add(finalHost);
+            // Вертикальная граница «было | стало»: колонка «После ремонта»
+            // визуально отделена от колонки приёмки (2.47)
+            var finalDivider = new Border
+            {
+                BorderBrush = ChecklistUi.LineBrush,
+                BorderThickness = new Thickness(1, 0, 0, 0),
+                Padding = new Thickness(10, 0, 0, 0),
+                Margin = new Thickness(0, 2, 0, 2),
+                Child = finalHost
+            };
+            Grid.SetColumn(finalDivider, 2);
+            grid.Children.Add(finalDivider);
 
             _labelText = new TextBlock
             {
@@ -870,18 +986,26 @@ internal sealed class ChecklistFinalWindow : BaseWindow
             // комментарий «после» (обязателен у «Нового дефекта»)
             _commentBox = ChecklistUi.Field();
             _commentBox.TextChanged += (_, _) => window.OnCommentChanged(config.Id, _commentBox.Text);
+            // Esc сворачивает поле комментария и возвращает фокус на кнопки пункта
+            _commentBox.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Escape) return;
+                ShowComment(false);
+                Triplet.FocusOk();
+                e.Handled = true;
+            };
             _commentHost = new Border
             {
                 Visibility = Visibility.Collapsed,
                 Margin = new Thickness(0, 4, 0, 2),
-                Child = ChecklistUi.WithPlaceholder(_commentBox, "Комментарий…")
+                Child = ChecklistUi.WithPlaceholder(_commentBox,
+                    config.CommentHint.Length > 0 ? config.CommentHint : "Комментарий…")
             };
 
             // вторая строка таблицы: чипы + комментарий на всю ширину
             var extra = new StackPanel();
             if (_chips is not null) extra.Children.Add(_chips);
             extra.Children.Add(_commentHost);
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(extra, 1);
             Grid.SetColumnSpan(extra, 4);
             grid.Children.Add(extra);

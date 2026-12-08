@@ -1,3 +1,4 @@
+using ServisLegko.Core;
 using ServisLegko.Core.Checklist;
 
 var root = Path.Combine(Path.GetTempPath(), "ChecklistTests_" + Guid.NewGuid().ToString("N"));
@@ -119,7 +120,7 @@ Console.WriteLine("3. Сравнение «приёмка → после рем�
 Check(ChecklistComparison.Compare(ItemState.Bad, ItemState.Ok) == ComparisonLabel.Fixed,
     "было ✕ → стало ✓: Устранено");
 Check(ChecklistComparison.Compare(ItemState.Bad, ItemState.Bad) == ComparisonLabel.NotFixed,
-    "было ✕ → осталось ✕: Не устранено");
+    "было ✕ → осталось ✕: метка NotFixed (без текста — см. ниже)");
 Check(ChecklistComparison.Compare(ItemState.Ok, ItemState.Bad) == ComparisonLabel.NewDefect,
     "было ✓ → стало ✕: Новый дефект");
 Check(ChecklistComparison.Compare(ItemState.Ok, ItemState.Ok) == ComparisonLabel.None,
@@ -134,9 +135,11 @@ Check(ChecklistComparison.RequiresComment(ComparisonLabel.NewDefect) &&
       !ChecklistComparison.RequiresComment(ComparisonLabel.NotFixed),
     "комментарий обязателен только у «Нового дефекта»");
 Check(ChecklistComparison.Title(ComparisonLabel.Fixed) == "Устранено" &&
-      ChecklistComparison.Title(ComparisonLabel.NotFixed) == "Не устранено" &&
-      ChecklistComparison.Title(ComparisonLabel.NewDefect) == "Новый дефект",
-    "подписи меток нейтральные, без «регресса» и «брака»");
+      ChecklistComparison.Title(ComparisonLabel.NewDefect) == "Новый дефект" &&
+      // 2.47: «Не устранено» без текста — пункт могло и не требоваться чинить,
+      // отдельный статус сбивал мастера; «НЕИСПР.» видно в обеих колонках
+      ChecklistComparison.Title(ComparisonLabel.NotFixed) == "",
+    "подписи меток нейтральные; «Не устранено» не показывается");
 
 // === Раздел 6: блокировка «Завершить заявку» ===
 ChecklistResult ResultFor(string phase, Dictionary<string, ItemState> map,
@@ -265,6 +268,24 @@ ChecklistPdfBuilder.Build(result, finalPdf,
     new[] { Path.Combine(root, "broken.jpg"), Path.Combine(root, "missing.png") },
     Array.Empty<string>(), Array.Empty<string>(), fontRegular, fontBold, pdfBroken);
 Check(File.Exists(pdfBroken), "битые и отсутствующие фото пропускаются, отчёт создаётся");
+
+// === Графический ключ Android (2.47): кодировка в поле пароля ===
+Console.WriteLine("7. Графический ключ (pattern:)");
+var wire = PatternLockCode.Encode(new[] { 1, 2, 5, 8 });
+Check(wire == "pattern:1-2-5-8", "ключ кодируется в строку поля пароля");
+Check(PatternLockCode.IsPattern(wire) && !PatternLockCode.IsPattern("2580") && !PatternLockCode.IsPattern(null),
+    "pattern-строка отличается от обычного пароля");
+Check(PatternLockCode.TryParse(wire, out var dots) && dots.SequenceEqual(new[] { 1, 2, 5, 8 }),
+    "ключ разбирается обратно в точки 3×3");
+Check(PatternLockCode.Format(wire) == "1 → 2 → 5 → 8", "человекочитаемый вид со стрелками");
+Check(PatternLockCode.Format("2580") == "2580", "обычный пароль форматируется как есть");
+Check(!PatternLockCode.TryParse("pattern:", out _) && !PatternLockCode.TryParse("pattern:1", out _) &&
+      !PatternLockCode.TryParse("pattern:1-2-2-5", out _) && !PatternLockCode.TryParse("pattern:1-10-3-4", out _) &&
+      !PatternLockCode.TryParse("pattern:a-b-c-d", out _),
+    "битые ключи (пусто, одна точка, повтор, вне 1–9, не числа) отклоняются");
+var roundtrip = PatternLockCode.Encode(new[] { 2, 4, 5, 6, 8, 7 });
+Check(PatternLockCode.TryParse(roundtrip, out var back) && back.SequenceEqual(new[] { 2, 4, 5, 6, 8, 7 }),
+    "длинный ключ переживает round-trip");
 
 // Режим «--pdf-sample <папка>»: оставить образец отчёта для ручной проверки верстки
 var sampleIndex = Array.IndexOf(args, "--pdf-sample");
