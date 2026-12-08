@@ -16,6 +16,7 @@ internal sealed class MasterForm : ChatHostForm
     private readonly AppSettings _settings;
     private readonly AlertService _requestAlerts = new();
     private readonly DispatcherTimer _networkRefreshTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
+    private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _jobElapsedTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly Dictionary<string, ManagerState> _managers = new();
     private readonly Dictionary<PeerConnection, string> _connectionManagers = new();
@@ -182,10 +183,13 @@ internal sealed class MasterForm : ChatHostForm
             Margin = new Thickness(12, 0, 0, 0),
             IsHitTestVisible = false
         };
+        // Список пересобирается с задержкой 300 мс (2.48), а не на каждый символ
+        _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); RefreshJobsView(); };
         _searchInput.TextChanged += (_, _) =>
         {
             searchHint.Visibility = _searchInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            RefreshJobsView();
+            _searchDebounce.Stop();
+            _searchDebounce.Start();
         };
         searchWrap.Children.Add(_searchInput);
         searchWrap.Children.Add(searchHint);
@@ -1945,7 +1949,7 @@ internal sealed class MasterForm : ChatHostForm
                     // Не тупик: сообщения дойдут из очереди и после завершения (2.44),
                     // поэтому завершить можно и не дожидаясь — но спросим явно
                     if (MessageBox.Show(this,
-                            "По этой заявке ещё есть сообщения в очереди — они дойдут автоматически при появлении связи, но в отчёт могут попасть не все.\n\nЗавершить сейчас или подождать отметки «Доставлено»?",
+                            "По этой заявке ещё есть сообщения в очереди — они дойдут автоматически при появлении связи, но в отчёт могут попасть не все.\n\n«Да» — завершить сейчас, сообщения дойдут сами.\n«Нет» — подождать отметки «Доставлено».",
                             "Переписка ещё доставляется", MessageBoxButton.YesNo, MessageBoxImage.Question,
                             MessageBoxResult.No) != MessageBoxResult.Yes)
                         return;

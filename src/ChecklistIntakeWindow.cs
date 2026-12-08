@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ServisLegko.Core;
 using ServisLegko.Core.Checklist;
 
@@ -37,6 +38,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
     private readonly List<GroupSection> _sections = new();
     private bool _diagWasComplete;
     private bool _loading;
+    // Черновик на диск — с задержкой 400 мс (2.48): не писать файл на каждый символ
+    private readonly DispatcherTimer _draftDebounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private bool _draftDirty;
 
     private TextBlock _progressText = null!;
     private ProgressBar _progressBar = null!;
@@ -106,6 +110,10 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         LoadDraftOrResult();
         RefreshAll();
         ExpandFirstIncomplete();
+
+        _draftDebounce.Tick += (_, _) => { _draftDebounce.Stop(); SaveDraftNow(); };
+        // Закрытие окна: недописанный по таймеру черновик сохраняем сразу, чтобы не потерять
+        Closed += (_, _) => { _draftDebounce.Stop(); SaveDraftNow(); };
     }
 
     // ---------- Заголовок и меню «…» ----------
@@ -750,6 +758,16 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
     private void SaveDraft()
     {
         if (_loading) return;
+        _draftDirty = true;
+        _draftDebounce.Stop();
+        _draftDebounce.Start();
+    }
+
+    /// <summary>Запись черновика на диск (после паузы ввода или при закрытии окна).</summary>
+    private void SaveDraftNow()
+    {
+        if (_loading || !_draftDirty) return;
+        _draftDirty = false;
         ChecklistService.SaveDraft(BuildResult());
     }
 
@@ -1012,7 +1030,14 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         {
             _commentOpen = show;
             _commentHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            if (show && focus) _commentBox.Focus();
+            if (show && focus)
+            {
+                _commentBox.Focus();
+                // Прокрутить к раскрывшемуся полю после перекомпоновки (2.48): поле не должно
+                // открываться за краем экрана — мастеру сразу видно, куда писать
+                _commentHost.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
+                    () => _commentHost.BringIntoView());
+            }
         }
 
         /// <summary>Подтянуть состояние из словаря (после «Всё исправно», «Устройство не включается»,

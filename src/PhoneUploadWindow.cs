@@ -170,6 +170,8 @@ internal sealed class PhoneUploadWindow : BaseWindow
             TextWrapping = TextWrapping.Wrap
         };
         _firewallButton = Ui.ActionButton("Разрешить в брандмауэре", "WhiteButton");
+        // Подпись меняется по ходу действия — ширина фиксирована (2.48)
+        _firewallButton.MinWidth = 215;
         _firewallButton.HorizontalAlignment = HorizontalAlignment.Left;
         _firewallButton.Margin = new Thickness(0, 6, 0, 0);
         _firewallButton.Click += OnFirewallClick;
@@ -199,6 +201,8 @@ internal sealed class PhoneUploadWindow : BaseWindow
             TextWrapping = TextWrapping.Wrap
         };
         _hotspotButton = Ui.ActionButton("Раздать Wi-Fi с компьютера", "WhiteButton");
+        // Подпись меняется по ходу действия — ширина фиксирована, кнопка не прыгает (2.48)
+        _hotspotButton.MinWidth = 230;
         _hotspotButton.HorizontalAlignment = HorizontalAlignment.Left;
         _hotspotButton.Margin = new Thickness(0, 6, 0, 0);
         _hotspotButton.Click += OnHotspotClick;
@@ -207,7 +211,7 @@ internal sealed class PhoneUploadWindow : BaseWindow
         hotspotStack.Children.Add(_hotspotButton);
         _hotspotBar = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(26, 0, 113, 227)),
+            Background = new SolidColorBrush(Color.FromArgb(26, 0, 122, 255)), // #007AFF, как акцент программы (2.48)
             CornerRadius = new CornerRadius(9),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 8),
@@ -232,6 +236,8 @@ internal sealed class PhoneUploadWindow : BaseWindow
         // Диагностика в раскрывающемся блоке (2.42): не перегружает окно, но позволяет
         // на месте понять, почему телефон не открывает страницу (сервер / правило / адрес).
         _diagButton = Ui.ActionButton("Запустить проверку", "WhiteButton");
+        // Подпись меняется по ходу действия — ширина фиксирована (2.48)
+        _diagButton.MinWidth = 170;
         _diagButton.HorizontalAlignment = HorizontalAlignment.Left;
         _diagButton.Margin = new Thickness(0, 2, 0, 6);
         _diagButton.Click += OnDiagClick;

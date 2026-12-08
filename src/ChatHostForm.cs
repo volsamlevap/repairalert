@@ -18,6 +18,12 @@ internal abstract class ChatHostForm : BaseWindow
     private bool _flushing;
     private bool _hostClosing;
     private bool _allowRealClose;
+    // Отложенная запись сессии (2.48): сериализация всей истории чатов и запись на диск
+    // идут в фоновом потоке не чаще раза в ~0,7 с — иначе каждое сообщение/создание
+    // заявки подвешивает интерфейс на время записи JSON
+    private readonly object _persistLock = new();
+    private ChatSessionSnapshot? _pendingSnapshot;
+    private bool _persistFlushScheduled;
     private bool _trayHintShown;
     internal static bool IsApplicationExiting { get; private set; }
     protected string CurrentJobId = "";
@@ -1111,30 +1117,78 @@ internal abstract class ChatHostForm : BaseWindow
 
     protected void ResetJobChat() => ResetSession(CurrentJobId);
 
-    protected void PersistSession()
+    /// <summary>Сохранить сессию. По умолчанию — отложенно и в фоне (2.48): снапшот собирается
+    /// в UI-потоке (списки чатов не потокобезопасны), а сериализация и запись — вне его.
+    /// immediate=true (закрытие программы) — записать немедленно и синхронно.</summary>
+    protected void PersistSession(bool immediate = false)
     {
         if (_persistenceProfile.Length == 0) return;
-        var snapshot = new ChatSessionSnapshot
+        var snapshot = BuildSessionSnapshot();
+        if (immediate)
         {
-            CurrentJobId = CurrentJobId,
-            CurrentJobText = CurrentJobText,
-            IsJobAccepted = IsJobAccepted,
-            JobStartedAt = JobStartedAt,
-            JobCompletionSaved = JobCompletionSaved,
-            Jobs = GetPersistedJobs(),
-            Chats = _chats.Select(pair => new ChatSessionBucket
+            FlushPendingSession();
+            ChatSessionStore.Save(_persistenceProfile, snapshot);
+            return;
+        }
+        lock (_persistLock)
+        {
+            _pendingSnapshot = snapshot; // побеждает последняя версия
+            if (_persistFlushScheduled) return;
+            _persistFlushScheduled = true;
+        }
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(700);
+            while (true)
             {
-                SessionId = pair.Key,
-                Title = SessionTitle(pair.Key),
-                Entries = pair.Value.ToList(),
-                PinnedId = _pinnedMessages.TryGetValue(pair.Key, out var pinned) ? pinned : ""
-            }).ToList(),
-            Outbox = _outbox.ToList(),
-            PendingArchivedJobs = GetPendingArchived().ToList(),
-            PendingRemovedJobs = GetPendingRemoved().ToList()
-        };
-        ChatSessionStore.Save(_persistenceProfile, snapshot);
+                ChatSessionSnapshot? snap;
+                lock (_persistLock)
+                {
+                    snap = _pendingSnapshot;
+                    _pendingSnapshot = null;
+                    if (snap is null)
+                    {
+                        _persistFlushScheduled = false;
+                        return;
+                    }
+                }
+                ChatSessionStore.Save(_persistenceProfile, snap);
+                await Task.Delay(300);
+            }
+        });
     }
+
+    /// <summary>Дописать отложенный снапшот (перед синхронным сохранением при закрытии).</summary>
+    private void FlushPendingSession()
+    {
+        ChatSessionSnapshot? snap;
+        lock (_persistLock)
+        {
+            snap = _pendingSnapshot;
+            _pendingSnapshot = null;
+        }
+        if (snap is not null) ChatSessionStore.Save(_persistenceProfile, snap);
+    }
+
+    private ChatSessionSnapshot BuildSessionSnapshot() => new()
+    {
+        CurrentJobId = CurrentJobId,
+        CurrentJobText = CurrentJobText,
+        IsJobAccepted = IsJobAccepted,
+        JobStartedAt = JobStartedAt,
+        JobCompletionSaved = JobCompletionSaved,
+        Jobs = GetPersistedJobs(),
+        Chats = _chats.Select(pair => new ChatSessionBucket
+        {
+            SessionId = pair.Key,
+            Title = SessionTitle(pair.Key),
+            Entries = pair.Value.ToList(),
+            PinnedId = _pinnedMessages.TryGetValue(pair.Key, out var pinned) ? pinned : ""
+        }).ToList(),
+        Outbox = _outbox.ToList(),
+        PendingArchivedJobs = GetPendingArchived().ToList(),
+        PendingRemovedJobs = GetPendingRemoved().ToList()
+    };
 
     private void RestoreSession()
     {
@@ -1283,7 +1337,7 @@ internal abstract class ChatHostForm : BaseWindow
         if (TryHideToTray(e)) return;
         _hostClosing = true;
         _retryTimer.Stop();
-        PersistSession();
+        PersistSession(immediate: true);
         Alerts.Stop();
         _miniPanel?.CloseForce();
         WindowsNotifications.Dispose();

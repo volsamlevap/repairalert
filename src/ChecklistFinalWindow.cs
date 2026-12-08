@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ServisLegko.Core.Checklist;
 
 namespace RepairAlert;
@@ -36,6 +37,9 @@ internal sealed class ChecklistFinalWindow : BaseWindow
     private readonly Dictionary<string, TextBlock> _groupHeaders = new(StringComparer.Ordinal);
     private bool _filterAll; // false = «Только отличия» (по умолчанию, ТЗ раздел 9)
     private bool _loading;
+    // Черновик на диск — с задержкой 400 мс (2.48): не писать файл на каждый символ
+    private readonly DispatcherTimer _draftDebounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private bool _draftDirty;
 
     private TextBlock _banner = null!;
     private Border _bannerHost = null!;
@@ -94,6 +98,10 @@ internal sealed class ChecklistFinalWindow : BaseWindow
 
         LoadDraft();
         RefreshAll();
+
+        _draftDebounce.Tick += (_, _) => { _draftDebounce.Stop(); SaveDraftNow(); };
+        // Закрытие окна: недописанный по таймеру черновик сохраняем сразу, чтобы не потерять
+        Closed += (_, _) => { _draftDebounce.Stop(); SaveDraftNow(); };
     }
 
     private void BuildTitle(Grid root)
@@ -713,6 +721,16 @@ internal sealed class ChecklistFinalWindow : BaseWindow
     private void SaveDraft()
     {
         if (_loading) return;
+        _draftDirty = true;
+        _draftDebounce.Stop();
+        _draftDebounce.Start();
+    }
+
+    /// <summary>Запись черновика на диск (после паузы ввода или при закрытии окна).</summary>
+    private void SaveDraftNow()
+    {
+        if (_loading || !_draftDirty) return;
+        _draftDirty = false;
         ChecklistService.SaveDraft(BuildResult());
     }
 
@@ -1035,7 +1053,13 @@ internal sealed class ChecklistFinalWindow : BaseWindow
         {
             _commentOpen = show;
             _commentHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            if (show && focus) _commentBox.Focus();
+            if (show && focus)
+            {
+                _commentBox.Focus();
+                // Прокрутить к раскрывшемуся полю после перекомпоновки (2.48)
+                _commentHost.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
+                    () => _commentHost.BringIntoView());
+            }
         }
 
         public void SyncFromStates(IReadOnlyDictionary<string, ItemState> states)

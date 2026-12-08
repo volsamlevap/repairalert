@@ -33,6 +33,7 @@ internal sealed class ClientForm : ChatHostForm
     private readonly TextBlock _offlineBannerText;
     private readonly Button _offlineRetryButton;
     private readonly DispatcherTimer _offlineShowTimer = new() { Interval = TimeSpan.FromSeconds(20) };
+    private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _offlineHideTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private bool _offlineGreen;
     private readonly StackPanel _jobsList;
@@ -198,10 +199,13 @@ internal sealed class ClientForm : ChatHostForm
             Margin = new Thickness(12, 0, 0, 0),
             IsHitTestVisible = false
         };
+        // Список пересобирается с задержкой 300 мс (2.48), а не на каждый символ
+        _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); RefreshJobsView(false); };
         _searchInput.TextChanged += (_, _) =>
         {
             searchHint.Visibility = _searchInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            RefreshJobsView(false);
+            _searchDebounce.Stop();
+            _searchDebounce.Start();
         };
         searchWrap.Children.Add(_searchInput);
         searchWrap.Children.Add(searchHint);
@@ -2122,7 +2126,7 @@ internal sealed class ClientForm : ChatHostForm
                 {
                     // Не тупик: очередь дойдёт и после завершения (2.44) — спрашиваем явно
                     if (MessageBox.Show(this,
-                            "По этой заявке ещё есть сообщения в очереди — они дойдут автоматически при появлении связи, но в отчёт могут попасть не все.\n\nЗавершить сейчас или подождать отметки «Доставлено»?",
+                            "По этой заявке ещё есть сообщения в очереди — они дойдут автоматически при появлении связи, но в отчёт могут попасть не все.\n\n«Да» — завершить сейчас, сообщения дойдут сами.\n«Нет» — подождать отметки «Доставлено».",
                             "Переписка ещё доставляется", MessageBoxButton.YesNo, MessageBoxImage.Question,
                             MessageBoxResult.No) != MessageBoxResult.Yes)
                         return;
