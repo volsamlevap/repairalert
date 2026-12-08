@@ -1972,7 +1972,10 @@ internal sealed class MasterForm : ChatHostForm
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(10, 0, 0, 0),
-                    TextWrapping = TextWrapping.Wrap
+                    TextWrapping = TextWrapping.Wrap,
+                    // без ограничения ширины записка в WrapPanel раздувалась и разъезжала
+                    // кнопки по краям / сбрасывала их на следующую строку (2.47)
+                    MaxWidth = 300
                 };
                 _detailActions.Children.Add(note);
             }
