@@ -36,6 +36,7 @@ internal sealed class MasterForm : ChatHostForm
     private readonly TextBlock _queueText;
     private readonly StackPanel _jobsList;
     private readonly TextBlock _jobsEmpty;
+    private readonly TextBlock _jobsCount;
     private readonly TextBox _searchInput;
     private readonly Ui.SegmentedControl _jobsTabs;
     private readonly Grid _detailHost;
@@ -165,7 +166,38 @@ internal sealed class MasterForm : ChatHostForm
         var listPanel = new Grid { Margin = new Thickness(14, 12, 6, 12) };
         listPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         listPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        listPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         listPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var jobsHeading = new Grid { Margin = new Thickness(2, 0, 2, 8) };
+        jobsHeading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        jobsHeading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        jobsHeading.Children.Add(new TextBlock
+        {
+            Text = "Заявки",
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        _jobsCount = new TextBlock
+        {
+            Text = "0",
+            Foreground = Ui.Muted,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center
+        };
+        var jobsCountBadge = new Border
+        {
+            Background = Ui.FillSubtle,
+            CornerRadius = new CornerRadius(10),
+            MinWidth = 26,
+            Padding = new Thickness(7, 3, 7, 3),
+            Child = _jobsCount
+        };
+        Grid.SetColumn(jobsCountBadge, 1);
+        jobsHeading.Children.Add(jobsCountBadge);
+        listPanel.Children.Add(jobsHeading);
         var searchWrap = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         _searchInput = new TextBox
         {
@@ -193,6 +225,7 @@ internal sealed class MasterForm : ChatHostForm
         };
         searchWrap.Children.Add(_searchInput);
         searchWrap.Children.Add(searchHint);
+        Grid.SetRow(searchWrap, 1);
         listPanel.Children.Add(searchWrap);
         _jobsTabs = new Ui.SegmentedControl(new[] { "Активные", "Завершённые" });
         _jobsTabs.Margin = new Thickness(0, 0, 0, 10);
@@ -204,7 +237,7 @@ internal sealed class MasterForm : ChatHostForm
             _activeJobId = first.Job?.CurrentJobId ?? "";
             RefreshJobsView();
         };
-        Grid.SetRow(_jobsTabs, 1);
+        Grid.SetRow(_jobsTabs, 2);
         listPanel.Children.Add(_jobsTabs);
         var listScroll = new ScrollViewer
         {
@@ -213,7 +246,7 @@ internal sealed class MasterForm : ChatHostForm
         };
         _jobsList = new StackPanel();
         listScroll.Content = _jobsList;
-        Grid.SetRow(listScroll, 2);
+        Grid.SetRow(listScroll, 3);
         listPanel.Children.Add(listScroll);
         _jobsEmpty = new TextBlock
         {
@@ -1688,6 +1721,7 @@ internal sealed class MasterForm : ChatHostForm
     private void RefreshJobsView(bool persist = true)
     {
         var jobs = VisibleJobs();
+        _jobsCount.Text = jobs.Count.ToString();
         _jobsList.Children.Clear();
         if (jobs.Count == 0)
         {
@@ -1709,6 +1743,8 @@ internal sealed class MasterForm : ChatHostForm
         var card = new Border
         {
             Background = selected ? Ui.AccentSoft : Brushes.Transparent,
+            BorderBrush = selected ? Ui.Accent : Brushes.Transparent,
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(10, 7, 10, 7),
             Margin = new Thickness(0, 1, 0, 1),
