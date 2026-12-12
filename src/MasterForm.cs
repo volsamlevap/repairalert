@@ -37,6 +37,10 @@ internal sealed class MasterForm : ChatHostForm
     private readonly StackPanel _jobsList;
     private readonly TextBlock _jobsEmpty;
     private readonly TextBlock _jobsCount;
+    private readonly ColumnDefinition _jobsPaneColumn;
+    private readonly Grid _jobsListPanel;
+    private readonly Border _jobsPaneSeparator;
+    private readonly Button _jobsPaneToggle;
     private readonly TextBox _searchInput;
     private readonly Ui.SegmentedControl _jobsTabs;
     private readonly Grid _detailHost;
@@ -75,6 +79,7 @@ internal sealed class MasterForm : ChatHostForm
     private string _activeManagerId = "";
     private string _activeJobId = "";
     private int _jobsTabIndex;
+    private bool _jobsPaneCollapsed;
     private TcpListener? _listener;
     private DiscoveryResponder? _discovery;
     private RequestAlertForm? _requestAlert;
@@ -128,12 +133,25 @@ internal sealed class MasterForm : ChatHostForm
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         headerGrid.Children.Add(Ui.LogoMark(30));
         var titles = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         titles.Children.Add(new TextBlock { Text = "СЕРВИС ЛЕГКО", FontSize = 14, FontWeight = FontWeights.SemiBold });
         titles.Children.Add(new TextBlock { Text = "Мастер", Foreground = Ui.Muted, FontSize = 11 });
         Grid.SetColumn(titles, 1);
         headerGrid.Children.Add(titles);
+        _jobsPaneToggle = Ui.ActionButton("Скрыть заявки", "WhiteButton");
+        _jobsPaneToggle.Height = 32;
+        _jobsPaneToggle.MinHeight = 32;
+        _jobsPaneToggle.FontSize = 12;
+        _jobsPaneToggle.Padding = new Thickness(12, 0, 12, 0);
+        _jobsPaneToggle.Margin = new Thickness(0, 0, 8, 0);
+        _jobsPaneToggle.VerticalAlignment = VerticalAlignment.Center;
+        _jobsPaneToggle.ToolTip = "Свернуть список заявок, чтобы расширить рабочую область";
+        System.Windows.Automation.AutomationProperties.SetName(_jobsPaneToggle, "Скрыть список заявок");
+        _jobsPaneToggle.Click += (_, _) => ToggleJobsPane();
+        Grid.SetColumn(_jobsPaneToggle, 3);
+        headerGrid.Children.Add(_jobsPaneToggle);
         var miniButton = Ui.ActionButton("Мини", "WhiteButton", Ui.IconMini);
         miniButton.Height = 32;
         miniButton.MinHeight = 32;
@@ -143,7 +161,7 @@ internal sealed class MasterForm : ChatHostForm
         miniButton.VerticalAlignment = VerticalAlignment.Center;
         miniButton.ToolTip = "Свернуть в мини-панель над треем — заявки и быстрый приём";
         miniButton.Click += (_, _) => EnterMiniMode();
-        Grid.SetColumn(miniButton, 3);
+        Grid.SetColumn(miniButton, 4);
         headerGrid.Children.Add(miniButton);
         var settingsButton = Ui.ActionButton("Настройки", "WhiteButton", Ui.IconSettings);
         settingsButton.Height = 32;
@@ -152,18 +170,20 @@ internal sealed class MasterForm : ChatHostForm
         settingsButton.Padding = new Thickness(12, 0, 12, 0);
         settingsButton.VerticalAlignment = VerticalAlignment.Center;
         settingsButton.Click += (_, _) => ShowSettingsSheet();
-        Grid.SetColumn(settingsButton, 4);
+        Grid.SetColumn(settingsButton, 5);
         headerGrid.Children.Add(settingsButton);
         header.Child = headerGrid;
         root.Children.Add(header);
 
         var main = new Grid();
-        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320), MinWidth = 280 });
+        _jobsPaneColumn = new ColumnDefinition { Width = new GridLength(320), MinWidth = 280 };
+        main.ColumnDefinitions.Add(_jobsPaneColumn);
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(main, 1);
         root.Children.Add(main);
 
         var listPanel = new Grid { Margin = new Thickness(14, 12, 6, 12) };
+        _jobsListPanel = listPanel;
         listPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         listPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         listPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -258,15 +278,15 @@ internal sealed class MasterForm : ChatHostForm
         };
         main.Children.Add(listPanel);
 
-        var separator = new Border
+        _jobsPaneSeparator = new Border
         {
             Width = 1,
             Background = Ui.Separator,
             Margin = new Thickness(0, 12, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        Grid.SetColumn(separator, 1);
-        main.Children.Add(separator);
+        Grid.SetColumn(_jobsPaneSeparator, 1);
+        main.Children.Add(_jobsPaneSeparator);
 
         _detailHost = new Grid { Margin = new Thickness(6, 12, 14, 0) };
         Grid.SetColumn(_detailHost, 1);
@@ -498,6 +518,22 @@ internal sealed class MasterForm : ChatHostForm
         Loaded += (_, _) => StartServer();
         _networkRefreshTimer.Tick += (_, _) => { _networkRefreshTimer.Stop(); RefreshAddresses(); };
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+    }
+
+    private void ToggleJobsPane()
+    {
+        _jobsPaneCollapsed = !_jobsPaneCollapsed;
+        _jobsPaneColumn.MinWidth = _jobsPaneCollapsed ? 0 : 280;
+        _jobsPaneColumn.Width = _jobsPaneCollapsed ? new GridLength(0) : new GridLength(320);
+        _jobsListPanel.Visibility = _jobsPaneCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        _jobsPaneSeparator.Visibility = _jobsPaneCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        _detailHost.Margin = new Thickness(_jobsPaneCollapsed ? 14 : 6, 12, 14, 0);
+        _jobsPaneToggle.Content = _jobsPaneCollapsed ? "Показать заявки" : "Скрыть заявки";
+        _jobsPaneToggle.ToolTip = _jobsPaneCollapsed
+            ? "Показать список заявок"
+            : "Свернуть список заявок, чтобы расширить рабочую область";
+        System.Windows.Automation.AutomationProperties.SetName(_jobsPaneToggle,
+            _jobsPaneCollapsed ? "Показать список заявок" : "Скрыть список заявок");
     }
 
     private ManagerState? SelectedManager =>
