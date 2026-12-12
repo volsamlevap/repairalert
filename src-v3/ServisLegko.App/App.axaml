@@ -1,0 +1,46 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ServisLegko.V3.App.App"
+             RequestedThemeVariant="Light">
+  <Application.Styles>
+    <FluentTheme />
+  </Application.Styles>
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <Color x:Key="AppBackgroundColor">#F4F6F8</Color>
+          <Color x:Key="AppSurfaceColor">#FFFFFF</Color>
+          <Color x:Key="AppSubtleColor">#F8FAFC</Color>
+          <Color x:Key="AppTextColor">#202A35</Color>
+          <Color x:Key="AppMutedColor">#5F6D7B</Color>
+          <Color x:Key="AppLineColor">#E3E8EE</Color>
+          <Color x:Key="AppAccentColor">#356FA8</Color>
+          <SolidColorBrush x:Key="AppBackground" Color="{DynamicResource AppBackgroundColor}" />
+          <SolidColorBrush x:Key="AppSurface" Color="{DynamicResource AppSurfaceColor}" />
+          <SolidColorBrush x:Key="AppSubtle" Color="{DynamicResource AppSubtleColor}" />
+          <SolidColorBrush x:Key="AppText" Color="{DynamicResource AppTextColor}" />
+          <SolidColorBrush x:Key="AppMuted" Color="{DynamicResource AppMutedColor}" />
+          <SolidColorBrush x:Key="AppLine" Color="{DynamicResource AppLineColor}" />
+          <SolidColorBrush x:Key="AppAccent" Color="{DynamicResource AppAccentColor}" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <Color x:Key="AppBackgroundColor">#171C22</Color>
+          <Color x:Key="AppSurfaceColor">#20272F</Color>
+          <Color x:Key="AppSubtleColor">#262F39</Color>
+          <Color x:Key="AppTextColor">#E8EDF2</Color>
+          <Color x:Key="AppMutedColor">#ADB7C2</Color>
+          <Color x:Key="AppLineColor">#303A45</Color>
+          <Color x:Key="AppAccentColor">#73A9D8</Color>
+          <SolidColorBrush x:Key="AppBackground" Color="{DynamicResource AppBackgroundColor}" />
+          <SolidColorBrush x:Key="AppSurface" Color="{DynamicResource AppSurfaceColor}" />
+          <SolidColorBrush x:Key="AppSubtle" Color="{DynamicResource AppSubtleColor}" />
+          <SolidColorBrush x:Key="AppText" Color="{DynamicResource AppTextColor}" />
+          <SolidColorBrush x:Key="AppMuted" Color="{DynamicResource AppMutedColor}" />
+          <SolidColorBrush x:Key="AppLine" Color="{DynamicResource AppLineColor}" />
+          <SolidColorBrush x:Key="AppAccent" Color="{DynamicResource AppAccentColor}" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

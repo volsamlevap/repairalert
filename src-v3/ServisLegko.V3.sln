@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ServisLegko.Core", "ServisLegko.Core\ServisLegko.Core.csproj", "{DD97EF61-78B4-47A4-AB9E-942EE7E77084}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ServisLegko.App", "ServisLegko.App\ServisLegko.App.csproj", "{2DCB5275-53B6-438B-93D4-E46523BD758D}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{DD97EF61-78B4-47A4-AB9E-942EE7E77084}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD97EF61-78B4-47A4-AB9E-942EE7E77084}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD97EF61-78B4-47A4-AB9E-942EE7E77084}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD97EF61-78B4-47A4-AB9E-942EE7E77084}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2DCB5275-53B6-438B-93D4-E46523BD758D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2DCB5275-53B6-438B-93D4-E46523BD758D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2DCB5275-53B6-438B-93D4-E46523BD758D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2DCB5275-53B6-438B-93D4-E46523BD758D}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

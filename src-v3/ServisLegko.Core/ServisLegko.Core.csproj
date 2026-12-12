@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Version>3.0.0</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ServisLegko.V3.Core</RootNamespace>
+    <AssemblyName>ServisLegko.V3.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

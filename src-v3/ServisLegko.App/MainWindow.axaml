@@ -1,0 +1,103 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ServisLegko.V3.App.MainWindow"
+        Title="Сервис Легко 3.0"
+        Width="1440" Height="900" MinWidth="1080" MinHeight="680"
+        Background="{DynamicResource AppBackground}"
+        Foreground="{DynamicResource AppText}">
+  <Grid ColumnDefinitions="230,*" RowDefinitions="64,*">
+    <Border Grid.RowSpan="2" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="0,0,1,0">
+      <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Top" Margin="20,18,18,24" Orientation="Horizontal" Spacing="10">
+          <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource AppAccent}">
+            <TextBlock Text="СЛ" Foreground="White" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" />
+          </Border>
+          <StackPanel Spacing="1" VerticalAlignment="Center">
+            <TextBlock Text="СЕРВИС ЛЕГКО" FontSize="13" FontWeight="SemiBold" />
+            <TextBlock Text="Версия 3.0" FontSize="11" Foreground="{DynamicResource AppMuted}" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Margin="12,0" Spacing="5">
+          <Button Classes="nav-active" Content="Заявки" HorizontalContentAlignment="Left" />
+          <Button Classes="nav" Content="Диагностика iPhone" HorizontalContentAlignment="Left" />
+          <Button Classes="nav" Content="Trade‑In" HorizontalContentAlignment="Left" />
+          <Button Classes="nav" Content="Запчасти" HorizontalContentAlignment="Left" />
+        </StackPanel>
+        <Border DockPanel.Dock="Bottom" Margin="12" Padding="12" CornerRadius="10" Background="{DynamicResource AppSubtle}">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Связь" FontSize="11" Foreground="{DynamicResource AppMuted}" />
+            <TextBlock Text="Сервер не подключён" FontSize="12" />
+          </StackPanel>
+        </Border>
+      </DockPanel>
+    </Border>
+
+    <Border Grid.Column="1" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="0,0,0,1" Padding="22,0">
+      <Grid ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Рабочее место" FontSize="16" FontWeight="SemiBold" />
+          <TextBlock Text="Очередь заявок и диагностика" FontSize="11" Foreground="{DynamicResource AppMuted}" />
+        </StackPanel>
+        <Button Grid.Column="1" Name="ThemeButton" Content="Тёмная тема" Click="OnThemeToggle" Margin="0,0,10,0" />
+        <Button Grid.Column="2" Content="Мастер · онлайн" />
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="1" Grid.Column="1" Margin="22" ColumnDefinitions="310,*" ColumnSpacing="16" RowDefinitions="Auto,*">
+      <Grid Grid.ColumnSpan="2" Margin="0,0,0,16" ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Заявки" FontSize="24" FontWeight="SemiBold" />
+          <TextBlock Text="Приоритеты и активные работы в одном месте" Foreground="{DynamicResource AppMuted}" />
+        </StackPanel>
+        <TextBox Grid.Column="1" Width="260" Watermark="Поиск по заявкам и клиентам" VerticalAlignment="Center" />
+      </Grid>
+
+      <Border Grid.Row="1" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="1" CornerRadius="12" Padding="12">
+        <DockPanel LastChildFill="True">
+          <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Активные" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Background="{DynamicResource AppSubtle}" CornerRadius="12" Padding="8,3"><TextBlock Text="3" FontSize="11" /></Border>
+            </Grid>
+            <Button Classes="nav-active" Content="Все заявки  ·  3" HorizontalContentAlignment="Left" />
+          </StackPanel>
+          <StackPanel Spacing="5">
+            <Border Padding="10" CornerRadius="8" Background="{DynamicResource AppSubtle}">
+              <StackPanel Spacing="3"><TextBlock Text="iPhone 16 Pro · дисплей" FontWeight="SemiBold"/><TextBlock Text="Иван Петров · в работе" FontSize="11" Foreground="{DynamicResource AppMuted}"/></StackPanel>
+            </Border>
+            <Border Padding="10" CornerRadius="8"><StackPanel Spacing="3"><TextBlock Text="iPhone 14 · диагностика"/><TextBlock Text="Мария С. · ожидает приёмки" FontSize="11" Foreground="{DynamicResource AppMuted}"/></StackPanel></Border>
+            <Border Padding="10" CornerRadius="8"><StackPanel Spacing="3"><TextBlock Text="iPhone 13 mini · аккумулятор"/><TextBlock Text="Дмитрий К. · готов к выдаче" FontSize="11" Foreground="{DynamicResource AppMuted}"/></StackPanel></Border>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
+      <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="1" CornerRadius="12" Padding="22">
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="5"><TextBlock Text="Замена дисплея" FontSize="22" FontWeight="SemiBold"/><TextBlock Text="Заявка · Иван Петров · iPhone 16 Pro" Foreground="{DynamicResource AppMuted}"/></StackPanel>
+            <Border Grid.Column="1" Background="{DynamicResource AppSubtle}" CornerRadius="16" Padding="10,5" VerticalAlignment="Top"><TextBlock Text="В работе" FontSize="11"/></Border>
+          </Grid>
+          <Grid Grid.Row="1" Margin="0,20,0,0" ColumnDefinitions="*,*,*,*" ColumnSpacing="14">
+            <StackPanel><TextBlock Text="Менеджер" FontSize="11" Foreground="{DynamicResource AppMuted}"/><TextBlock Text="Паша" Margin="0,4,0,0"/></StackPanel>
+            <StackPanel Grid.Column="1"><TextBlock Text="Создана" FontSize="11" Foreground="{DynamicResource AppMuted}"/><TextBlock Text="Сегодня, 10:25" Margin="0,4,0,0"/></StackPanel>
+            <StackPanel Grid.Column="2"><TextBlock Text="Чек-лист" FontSize="11" Foreground="{DynamicResource AppMuted}"/><TextBlock Text="Заполнен" Margin="0,4,0,0"/></StackPanel>
+            <StackPanel Grid.Column="3"><TextBlock Text="Связь" FontSize="11" Foreground="{DynamicResource AppMuted}"/><TextBlock Text="Ожидает менеджера" Margin="0,4,0,0"/></StackPanel>
+          </Grid>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,18,0,18">
+            <Button Content="Открыть чек-лист" />
+            <Button Content="Подобрать дисплей" />
+            <Button Content="Ещё ▾" />
+          </StackPanel>
+          <Border Grid.Row="3" Background="{DynamicResource AppBackground}" CornerRadius="10" Padding="16">
+            <Grid RowDefinitions="Auto,*">
+              <StackPanel Orientation="Horizontal" Spacing="20" Margin="0,0,0,12"><TextBlock Text="Чат заявки" FontWeight="SemiBold"/><TextBlock Text="Общий чат" Foreground="{DynamicResource AppMuted}"/><TextBlock Text="Файлы" Foreground="{DynamicResource AppMuted}"/></StackPanel>
+              <Border Grid.Row="1" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="1" CornerRadius="8" Padding="12" VerticalAlignment="Bottom">
+                <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Написать сообщение…" Foreground="{DynamicResource AppMuted}" VerticalAlignment="Center"/><Button Grid.Column="1" Content="Отправить"/></Grid>
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>
