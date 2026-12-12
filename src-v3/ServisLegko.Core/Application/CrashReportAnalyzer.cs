@@ -43,25 +43,37 @@ public sealed class CrashReportAnalyzer : IDiagnosticAnalyzer
         var panic = ReadJsonString(root, "panicString") ?? FindTextValue(fields, "panicString");
         var process = ReadJsonString(root, "procName") ?? FindTextValue(fields, "Process") ?? FindTextValue(fields, "Process Name");
         var bundle = ReadJsonString(root, "CFBundleIdentifier") ?? ReadJsonString(root, "bundleID") ?? FindTextValue(fields, "Identifier");
-        var exception = ReadJsonString(root, "exception") ?? FindTextValue(fields, "Exception Type");
-        var termination = ReadJsonString(root, "termination") ?? FindTextValue(fields, "Termination Reason");
+        var exceptionType = ReadNestedJsonString(root, "exception", "type") ?? FindTextValue(fields, "Exception Type");
+        var exceptionSubtype = ReadNestedJsonString(root, "exception", "subtype") ?? FindTextValue(fields, "Exception Subtype");
+        var exceptionCodes = ReadNestedJsonString(root, "exception", "codes") ?? FindTextValue(fields, "Exception Codes");
+        var exceptionNote = ReadJsonString(root, "exceptionNote") ?? FindTextValue(fields, "Exception Note");
+        var terminationNamespace = ReadNestedJsonString(root, "termination", "namespace");
+        var terminationCode = ReadNestedJsonCode(root, "termination", "code");
+        var terminationDescription = ReadJsonString(root, "terminationDescription") ?? FindTextValue(fields, "Termination Description");
+        var termination = BuildTermination(terminationNamespace, terminationCode) ?? FindTextValue(fields, "Termination Reason");
         var incident = ReadJsonString(root, "incident") ?? FindTextValue(fields, "Incident Identifier");
         var dateText = ReadJsonString(root, "captureTime") ?? ReadJsonString(root, "timestamp") ?? FindTextValue(fields, "Date/Time");
         DateTimeOffset? occurredAt = DateTimeOffset.TryParse(dateText, CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsedDate) ? parsedDate : report.ModifiedAt;
 
         var lowerName = name.ToLowerInvariant();
-        var kind = Classify(lowerName, panic, exception, termination, fields);
+        var kind = Classify(lowerName, panic, exceptionType, termination, root);
         var evidence = new List<string> { "Файл: " + name };
         AddEvidence(evidence, "Процесс", process);
         AddEvidence(evidence, "Bundle ID", bundle);
-        AddEvidence(evidence, "Исключение", exception);
+        AddEvidence(evidence, "Тип исключения", exceptionType);
+        AddEvidence(evidence, "Подтип исключения", exceptionSubtype);
+        AddEvidence(evidence, "Коды исключения", exceptionCodes);
+        AddEvidence(evidence, "Примечание исключения", exceptionNote);
         AddEvidence(evidence, "Причина завершения", termination);
+        AddEvidence(evidence, "Описание завершения", terminationDescription);
+        AddEvidence(evidence, "Крупнейший потребитель памяти (не обязательно завершённый процесс)", ReadJsonString(root, "largestProcess"));
         AddEvidence(evidence, "Паника ядра", panic);
         AddEvidence(evidence, "Incident ID", incident);
         if (text.Length > MaximumReportBytes) evidence.Add("Файл больше лимита анализа 20 МБ; содержимое не разбиралось.");
 
-        var (summary, checks, confidence) = Recommendation(kind, process, panic, termination, incident);
+        var (summary, checks, confidence) = Recommendation(kind, process, panic, termination,
+            terminationDescription, exceptionType, exceptionSubtype, incident);
         return new DeviceDiagnostic(
             string.IsNullOrWhiteSpace(incident) ? name : incident,
             device.ProductType,
@@ -76,12 +88,12 @@ public sealed class CrashReportAnalyzer : IDiagnosticAnalyzer
     }
 
     private static DiagnosticReportKind Classify(string name, string? panic, string? exception,
-        string? termination, IReadOnlyDictionary<string, string> fields)
+        string? termination, JsonElement? root)
     {
         if (name.Contains("panic-full", StringComparison.Ordinal) || name.Contains("panic-base", StringComparison.Ordinal) ||
             !string.IsNullOrWhiteSpace(panic)) return DiagnosticReportKind.Panic;
-        if (name.Contains("jetsam", StringComparison.Ordinal) || fields.ContainsKey("largestProcess") ||
-            fields.ContainsKey("memoryStatus")) return DiagnosticReportKind.Jetsam;
+        if (name.Contains("jetsam", StringComparison.Ordinal) || !string.IsNullOrWhiteSpace(ReadJsonString(root, "largestProcess")) ||
+            ReadJsonString(root, "memoryStatus") is not null) return DiagnosticReportKind.Jetsam;
         if (name.Contains("thermal", StringComparison.Ordinal) || name.Contains("thermald", StringComparison.Ordinal))
             return DiagnosticReportKind.Thermal;
         if (!string.IsNullOrWhiteSpace(exception) || !string.IsNullOrWhiteSpace(termination) ||
@@ -92,8 +104,24 @@ public sealed class CrashReportAnalyzer : IDiagnosticAnalyzer
     }
 
     private static (string Summary, IReadOnlyList<string> Checks, FindingConfidence Confidence) Recommendation(
-        DiagnosticReportKind kind, string? process, string? panic, string? termination, string? incident)
+        DiagnosticReportKind kind, string? process, string? panic, string? termination,
+        string? terminationDescription, string? exceptionType, string? exceptionSubtype, string? incident)
     {
+        if (kind == DiagnosticReportKind.AppCrash && IsWatchdogTermination(termination, terminationDescription))
+            return (
+                $"Процесс {Empty(process)} завершён watchdog из-за долгого отсутствия отклика. Это системное завершение процесса, а не признак неисправности детали.",
+                new[] { "Посмотрите Termination Description и время до завершения.", "Проверьте, не блокировался ли главный поток длительной операцией.", "Сопоставьте событие с жалобой клиента и повторяемостью." },
+                FindingConfidence.High);
+
+        if (kind == DiagnosticReportKind.AppCrash && string.Equals(exceptionType, "EXC_RESOURCE", StringComparison.OrdinalIgnoreCase))
+        {
+            var resource = ResourceTitle(exceptionSubtype);
+            return (
+                $"Процесс {Empty(process)} превысил системный лимит ресурса{(resource is null ? "" : ": " + resource)}. Это не доказывает аппаратную неисправность.",
+                new[] { "Сверьте Exception Subtype и Exception Message с нагрузкой устройства.", "Проверьте повторяемость и процесс, указанный в отчёте.", "Если есть жалоба на перезагрузку всего устройства, ищите отдельные panic/ResetCounter отчёты." },
+                FindingConfidence.High);
+        }
+
         return kind switch
         {
             DiagnosticReportKind.Panic => (
@@ -101,8 +129,8 @@ public sealed class CrashReportAnalyzer : IDiagnosticAnalyzer
                 new[] { "Сверьте время отчёта с жалобой клиента и повторяемостью перезапусков.", "Сохраните полный panic-отчёт и проверьте устройство штатной диагностикой.", "Перед выводом о плате, датчике или шлейфе сопоставьте panicString с другими отчётами и результатами осмотра." },
                 string.IsNullOrWhiteSpace(panic) ? FindingConfidence.Medium : FindingConfidence.High),
             DiagnosticReportKind.Jetsam => (
-                "iOS завершила процесс из-за давления на память. Это не является доказательством аппаратной неисправности.",
-                new[] { "Проверьте, какой процесс завершён и повторяется ли событие.", "Сопоставьте время Jetsam с жалобой и нагрузкой приложений.", "Если перезапускается всё устройство, ищите отдельный panic или reset-отчёт." },
+                "Обнаружен Jetsam-отчёт о давлении на память. Указанный в нём крупнейший потребитель памяти не обязательно является завершённым процессом или причиной проблемы.",
+                new[] { "Сопоставьте время Jetsam с жалобой и нагрузкой приложений.", "Изучите список процессов и признаки завершения в самом отчёте; не считайте largestProcess виновником автоматически.", "Если перезапускается всё устройство, ищите отдельный panic или ResetCounter отчёт." },
                 FindingConfidence.High),
             DiagnosticReportKind.Thermal => (
                 "Найден тепловой отчёт. Он может отражать перегрев или защитное ограничение производительности; причина требует проверки условий и датчиков.",
@@ -121,6 +149,49 @@ public sealed class CrashReportAnalyzer : IDiagnosticAnalyzer
                 new[] { "Проверьте имя и формат исходного файла.", "Сопоставьте время файла с жалобой клиента.", "Не делайте вывод о неисправном узле без подтверждающих данных." },
                 FindingConfidence.Low)
         };
+    }
+
+    private static bool IsWatchdogTermination(string? reason, string? description) =>
+        (reason?.Contains("8badf00d", StringComparison.OrdinalIgnoreCase) ?? false) ||
+        (description?.Contains("watchdog", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    private static string? ResourceTitle(string? subtype)
+    {
+        if (string.IsNullOrWhiteSpace(subtype)) return null;
+        if (subtype.Contains("CPU", StringComparison.OrdinalIgnoreCase)) return "CPU";
+        if (subtype.Contains("MEMORY", StringComparison.OrdinalIgnoreCase)) return "память";
+        if (subtype.Contains("WAKEUPS", StringComparison.OrdinalIgnoreCase)) return "частота пробуждений";
+        if (subtype.Contains("IO", StringComparison.OrdinalIgnoreCase)) return "дисковые операции";
+        return subtype;
+    }
+
+    private static string Empty(string? value) => string.IsNullOrWhiteSpace(value) ? "процесс" : value;
+
+    private static string? ReadNestedJsonString(JsonElement? root, string objectName, string propertyName)
+    {
+        if (root is not { ValueKind: JsonValueKind.Object } element ||
+            !TryFindProperty(element, objectName, out var nested) || nested.ValueKind != JsonValueKind.Object ||
+            !TryFindProperty(nested, propertyName, out var value)) return null;
+        return value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
+    }
+
+    private static string? ReadNestedJsonCode(JsonElement? root, string objectName, string propertyName)
+    {
+        if (root is not { ValueKind: JsonValueKind.Object } element ||
+            !TryFindProperty(element, objectName, out var nested) || nested.ValueKind != JsonValueKind.Object ||
+            !TryFindProperty(nested, propertyName, out var value)) return null;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetUInt64(out var number))
+            return $"0x{number:x} ({number})";
+        return value.ToString();
+    }
+
+    private static string? BuildTermination(string? terminationNamespace, string? terminationCode)
+    {
+        if (string.IsNullOrWhiteSpace(terminationNamespace) && string.IsNullOrWhiteSpace(terminationCode)) return null;
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(terminationNamespace)) parts.Add("Namespace " + terminationNamespace);
+        if (!string.IsNullOrWhiteSpace(terminationCode)) parts.Add("Code " + terminationCode);
+        return string.Join(", ", parts);
     }
 
     private static JsonElement? TryParseReportJson(string text)
