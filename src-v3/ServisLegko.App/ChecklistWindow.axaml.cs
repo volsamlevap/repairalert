@@ -17,8 +17,10 @@ public partial class ChecklistWindow : Window
 {
     private readonly string _orderId;
     private readonly string _master;
+    private readonly string? _remotePeerId;
     private readonly ChecklistDraftStore _draftStore;
     private readonly ChecklistDraftStore _resultStore;
+    private readonly ChecklistDeliveryQueue _deliveryQueue = new();
     private readonly IntakeChecklistSession _session;
     private readonly DispatcherTimer _saveTimer;
     private bool _batteryInputValid = true;
@@ -27,13 +29,15 @@ public partial class ChecklistWindow : Window
 
     private T FindControl<T>(string name) where T : Control => this.FindControl<T>(name)!;
 
-    public ChecklistWindow() : this("", "", "Мастер", null) { }
+    public ChecklistWindow() : this("", "", "Мастер", null, null) { }
 
-    public ChecklistWindow(string orderId, string deviceModel, string master, string? accessCode = null)
+    public ChecklistWindow(string orderId, string deviceModel, string master, string? accessCode = null,
+        string? remotePeerId = null)
     {
         InitializeComponent();
         _orderId = orderId;
         _master = master;
+        _remotePeerId = remotePeerId;
         _draftStore = new ChecklistDraftStore(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "RepairAlert", "Checklists", "Drafts"));
@@ -278,8 +282,12 @@ public partial class ChecklistWindow : Window
         if (!_batteryInputValid || !_session.CanSave(device)) return;
         try
         {
-            _resultStore.Save(_session.CreateResult(_orderId, _master, device, DateTimeOffset.UtcNow));
+            var result = _session.CreateResult(_orderId, _master, device, DateTimeOffset.UtcNow);
+            _resultStore.Save(result);
             _draftStore.Delete(_orderId, ChecklistPhaseNames.Intake);
+            var delivery = string.IsNullOrWhiteSpace(_remotePeerId)
+                ? null
+                : _deliveryQueue.Enqueue(_remotePeerId, result);
             _completed = true;
             FindControl<Button>("SaveDraftButton")!.IsEnabled = false;
             FindControl<Button>("CompleteButton")!.IsEnabled = false;
@@ -287,7 +295,9 @@ public partial class ChecklistWindow : Window
             foreach (var name in new[] { "ModelBox", "ColorBox", "MemoryBox", "ImeiBox", "BatteryBox", "AccessoriesBox" })
                 FindControl<TextBox>(name)!.IsReadOnly = true;
             RenderChecklist();
-            FindControl<TextBlock>("SaveState")!.Text = "Приёмка сохранена на этом компьютере. Синхронизация с менеджером появится после подключения обмена.";
+            FindControl<TextBlock>("SaveState")!.Text = delivery is null
+                ? "Приёмка сохранена на этом компьютере. В снимке заявки нет ID менеджера для доставки."
+                : $"Сохранено локально и поставлено в очередь менеджеру · ID сообщения {delivery.MessageId[..8]}. Сетевой отправитель подключается следующим этапом.";
         }
         catch (Exception exception)
         {

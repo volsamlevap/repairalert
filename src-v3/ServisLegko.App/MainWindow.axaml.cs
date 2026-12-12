@@ -33,7 +33,8 @@ public partial class MainWindow : Window
     private void OnOpenChecklist(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_selectedRequest is not { } request) return;
-        new ChecklistWindow(request.Id, request.DeviceModel, _managerRole ? "Менеджер" : "Мастер", request.AccessCode).Show(this);
+        new ChecklistWindow(request.Id, request.DeviceModel, _managerRole ? "Менеджер" : "Мастер",
+            request.AccessCode, request.RemotePeerId).Show(this);
     }
 
     private void OnRoleToggle(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

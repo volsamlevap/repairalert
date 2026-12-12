@@ -29,7 +29,8 @@ public sealed class LegacyRequestRepository
                 job.Password,
                 job.UserName,
                 job.Serial,
-                job.Urgent))
+                job.Urgent,
+                job.ClientId))
             .OrderByDescending(job => job.CreatedAt)
             .ToList() ?? new List<ServiceRequest>();
 
@@ -90,6 +91,7 @@ public sealed class LegacyRequestRepository
     {
         public MasterJob() { }
         public string UserName { get; set; } = "";
+        public string ClientId { get; set; } = "";
         public string CurrentJobId { get; set; } = "";
         public string CurrentJobText { get; set; } = "";
         public bool IsJobAccepted { get; set; }

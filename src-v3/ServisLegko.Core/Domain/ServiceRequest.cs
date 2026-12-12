@@ -12,4 +12,5 @@ public sealed record ServiceRequest(
     string? AccessCode = null,
     string? AssignedTo = null,
     string? SerialOrImei = null,
-    bool Urgent = false);
+    bool Urgent = false,
+    string? RemotePeerId = null);
