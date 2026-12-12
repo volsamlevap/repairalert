@@ -70,7 +70,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
     private readonly string _passwordFromJob;
     private TextBox? _modelBox;      // null — модель пришла из заявки и показана текстом
     private TextBox? _imeiBox;       // null — IMEI из заявки
-    private TextBox _batteryBox = null!;
     private Button _simPresent = null!;
     private Button _simAbsent = null!;
     private string _simTray = "";    // "" | "SIM-лоток есть" | "SIM-лотка нет (только eSIM)"
@@ -147,64 +146,50 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
     private void BuildTitleRow(Grid root)
     {
-        // Шапка по мобильному прототипу (2.48): тёмная карточка — сервис, заголовок,
-        // короткий номер заявки и версия. Справка по клавишам живёт внизу карточки этапа
-        var header = new Border
-        {
-            Background = new SolidColorBrush(Color.FromRgb(0x17, 0x25, 0x36)),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(16, 12, 16, 12),
-            SnapsToDevicePixels = true
-        };
+        // Лёгкая шапка (2.48): заголовок, версия и короткий номер заявки мелким.
+        // Тёмная карточка теперь не здесь, а под паролем устройства — шапка лёгкая
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Child = grid;
 
-        Brush OnDark(byte alpha) => new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
         var stack = new StackPanel();
-        stack.Children.Add(new TextBlock
-        {
-            Text = "СЕРВИС ЛЕГКО · ЧЕКЛИСТ",
-            FontSize = 10,
-            FontWeight = FontWeights.Bold,
-            Foreground = OnDark(184)
-        });
-        stack.Children.Add(new TextBlock
+        var titleLine = new StackPanel { Orientation = Orientation.Horizontal };
+        titleLine.Children.Add(new TextBlock
         {
             Text = "Приёмка устройства",
-            FontSize = 18,
+            FontSize = 17,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.White,
-            Margin = new Thickness(0, 4, 0, 2)
+            Foreground = ChecklistUi.TextBrush,
+            VerticalAlignment = VerticalAlignment.Bottom
         });
-        // Полный id заявки — длинный GUID, в шапке показываем короткий
-        var shortId = _orderId.Length > 8 ? _orderId[..8] : _orderId;
-        stack.Children.Add(new TextBlock
-        {
-            Text = "Заявка № " + shortId + (_modelFromJob.Length > 0 ? " · " + _modelFromJob : ""),
-            FontSize = 12,
-            Foreground = OnDark(204)
-        });
-        grid.Children.Add(stack);
-
-        var right = new StackPanel { Orientation = Orientation.Horizontal };
-        right.Children.Add(new TextBlock
+        titleLine.Children.Add(new TextBlock
         {
             Text = "v" + SecurityService.AppVersion,
             FontSize = 11,
-            Foreground = OnDark(204),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
+            Foreground = ChecklistUi.MutedBrush,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(6, 0, 0, 1)
         });
+        stack.Children.Add(titleLine);
+        // Полный id заявки — длинный GUID, показываем короткий
+        var shortId = _orderId.Length > 8 ? _orderId[..8] : _orderId;
+        stack.Children.Add(new TextBlock
+        {
+            Text = "СЕРВИС ЛЕГКО · чеклист · заявка № " + shortId,
+            FontSize = 10.5,
+            Foreground = ChecklistUi.MutedBrush,
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        grid.Children.Add(stack);
+
         var more = new Button
         {
             Content = new TextBlock { Text = "…", FontSize = 18, FontWeight = FontWeights.Bold },
-            MinWidth = 40,
+            MinWidth = 36,
             MinHeight = 32,
             Padding = new Thickness(8, 0, 8, 0),
-            Background = OnDark(30),
-            Foreground = Brushes.White,
+            Background = ChecklistUi.FieldBg,
+            Foreground = ChecklistUi.TextBrush,
             ToolTip = "Дополнительные действия",
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -218,33 +203,31 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             menu.IsOpen = true;
         };
-        right.Children.Add(more);
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(right);
-        root.Children.Add(header);
+        Grid.SetColumn(more, 1);
+        grid.Children.Add(more);
+        root.Children.Add(grid);
     }
 
     // ---------- Шапка устройства (ТЗ раздел 5) ----------
 
     private void BuildDeviceCard(Grid root)
     {
-        // Компактная сетка 2×2 по мобильному прототипу (2.48): модель + код разблокировки,
-        // АКБ + SIM-лоток; IMEI — мелкой строкой, графический ключ — во всю ширину
+        // Компактная сетка по мобильному прототипу (2.48): модель + SIM-лоток в ряд,
+        // IMEI — строкой ниже; АКБ из приёмки убрано. Пароль — отдельной тёмной
+        // карточкой ПЕРЕД карточкой устройства: мастер должен видеть код крупно
         var card = new Border
         {
             Background = ChecklistUi.CardBg,
             BorderBrush = ChecklistUi.CardEdge,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(14, 8, 14, 10),
-            Margin = new Thickness(0, 10, 0, 8),
+            Padding = new Thickness(12, 6, 12, 8),
+            Margin = new Thickness(0, 6, 0, 8),
             SnapsToDevicePixels = true
         };
         var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // модель + пароль
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // АКБ + SIM
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // модель + SIM
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // IMEI
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // графический ключ
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         card.Child = grid;
@@ -253,12 +236,12 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         // заявки — мастер их не вводит); если пусто — ввод вручную (ТЗ раздел 5)
         if (_modelFromJob.Length > 0)
         {
-            var modelPanel = new StackPanel { Margin = new Thickness(0, 4, 10, 2) };
+            var modelPanel = new StackPanel { Margin = new Thickness(0, 2, 10, 0) };
             modelPanel.Children.Add(ChecklistUi.MutedText("Модель устройства", 11));
             modelPanel.Children.Add(new TextBlock
             {
                 Text = _modelFromJob,
-                FontSize = 14,
+                FontSize = 13.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = ChecklistUi.TextBrush,
                 TextWrapping = TextWrapping.Wrap
@@ -272,38 +255,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             grid.Children.Add(Labeled("Модель", ChecklistUi.WithPlaceholder(_modelBox, "например, iPhone 14 Pro")));
         }
 
-        // Код разблокировки — крупно (прототип раздел 9); графический ключ — отдельной строкой
-        var isPattern = PatternLockCode.TryParse(_passwordFromJob, out _);
-        if (_passwordFromJob.Length > 0 && !isPattern)
-        {
-            var passPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
-            passPanel.Children.Add(ChecklistUi.MutedText("Код разблокировки", 11));
-            passPanel.Children.Add(new TextBlock
-            {
-                Text = _passwordFromJob,
-                FontSize = 20,
-                FontWeight = FontWeights.Bold,
-                Foreground = ChecklistUi.TextBrush
-            });
-            Grid.SetColumn(passPanel, 1);
-            grid.Children.Add(passPanel);
-        }
-
-        _batteryBox = ChecklistUi.Field();
-        _batteryBox.MaxLength = 3;
-        _batteryBox.ToolTip = "Целое число от 1 до 100. Пусто — если измерить нельзя.";
-        _batteryBox.TextChanged += (_, _) =>
-        {
-            UpdateStageUi();
-            SaveDraft();
-        };
-        var batteryPanel = Labeled("Уровень АКБ, %", _batteryBox);
-        Grid.SetRow(batteryPanel, 1);
-        grid.Children.Add(batteryPanel);
-
         // SIM-лоток вместо свободной «Комплектности»: что проверяем на приёмке —
         // есть ли физический лоток (модели для США — только eSIM, лотка нет)
-        var simPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
+        var simPanel = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
         simPanel.Children.Add(ChecklistUi.MutedText("SIM-лоток", 11));
         var simButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         _simPresent = SimButton("Есть", "SIM-лоток есть");
@@ -311,7 +265,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         simButtons.Children.Add(_simPresent);
         simButtons.Children.Add(_simAbsent);
         simPanel.Children.Add(simButtons);
-        Grid.SetRow(simPanel, 1);
         Grid.SetColumn(simPanel, 1);
         grid.Children.Add(simPanel);
 
@@ -319,8 +272,8 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         if (_imeiFromJob.Length > 0)
         {
             var imei = ChecklistUi.MutedText("IMEI / серийный номер: " + _imeiFromJob, 11);
-            imei.Margin = new Thickness(0, 4, 0, 0);
-            Grid.SetRow(imei, 2);
+            imei.Margin = new Thickness(0, 6, 0, 0);
+            Grid.SetRow(imei, 1);
             Grid.SetColumnSpan(imei, 2);
             grid.Children.Add(imei);
         }
@@ -329,17 +282,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             _imeiBox = ChecklistUi.Field();
             _imeiBox.TextChanged += (_, _) => SaveDraft();
             var p = Labeled("IMEI / серийный номер", _imeiBox);
-            Grid.SetRow(p, 2);
+            Grid.SetRow(p, 1);
             Grid.SetColumnSpan(p, 2);
             grid.Children.Add(p);
-        }
-
-        if (isPattern)
-        {
-            var patternBlock = BuildPasswordBlock();
-            Grid.SetRow(patternBlock, 3);
-            Grid.SetColumnSpan(patternBlock, 2);
-            grid.Children.Add(patternBlock);
         }
 
         // Внешние признаки влаги — компактная строка под карточкой (прототип раздел 8)
@@ -349,8 +294,8 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             BorderBrush = ChecklistUi.CardEdge,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(14, 6, 14, 6),
-            Margin = new Thickness(0, 0, 0, 10),
+            Padding = new Thickness(12, 5, 12, 5),
+            Margin = new Thickness(0, 0, 0, 8),
             SnapsToDevicePixels = true
         };
         var moistureGrid = new Grid();
@@ -375,6 +320,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         moisture.Child = moistureGrid;
 
         var stack = new StackPanel();
+        if (_passwordFromJob.Length > 0) stack.Children.Add(BuildDarkPasswordCard());
         stack.Children.Add(card);
         stack.Children.Add(moisture);
         Grid.SetRow(stack, 1);
@@ -383,39 +329,62 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         PaintSim();
     }
 
-    /// <summary>Крупный блок доступа к устройству: цифровой пароль текстом,
-    /// графический ключ — картинкой на сетке 3×3 со стрелками (2.47).</summary>
-    private FrameworkElement BuildPasswordBlock()
+    // Тёмная карточка доступа к устройству (2.48): пароль крупно, чтобы мастер
+    // видел его при проверке узлов; графический ключ — сетка 3×3 светлыми линиями
+    private static readonly Brush DarkCard = new SolidColorBrush(Color.FromRgb(0x17, 0x25, 0x36));
+    private static Brush OnDark(byte alpha) => new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
+
+    private FrameworkElement BuildDarkPasswordCard()
     {
+        var card = new Border
+        {
+            Background = DarkCard,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 8, 14, 10),
+            Margin = new Thickness(0, 8, 0, 8),
+            SnapsToDevicePixels = true
+        };
+        var panel = new StackPanel();
+        card.Child = panel;
+
         if (PatternLockCode.TryParse(_passwordFromJob, out var dots))
         {
-            var patternPanel = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
-            patternPanel.Children.Add(ChecklistUi.MutedText("Графический ключ Android", 11));
-            var patternRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-            patternRow.Children.Add(PatternLockDrawing.Build(dots, 132,
-                ChecklistUi.MutedBrush, ChecklistUi.AccentBrush, ChecklistUi.AccentBrush));
-            patternRow.Children.Add(new TextBlock
+            panel.Children.Add(new TextBlock
+            {
+                Text = "Графический ключ Android",
+                FontSize = 11,
+                Foreground = OnDark(184)
+            });
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            row.Children.Add(PatternLockDrawing.Build(dots, 120, OnDark(120), Brushes.White, Brushes.White));
+            row.Children.Add(new TextBlock
             {
                 Text = string.Join(" → ", dots),
                 FontSize = 16,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = ChecklistUi.TextBrush,
+                Foreground = Brushes.White,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(16, 0, 0, 0)
             });
-            patternPanel.Children.Add(patternRow);
-            return patternPanel;
+            panel.Children.Add(row);
+            return card;
         }
-        var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
-        panel.Children.Add(ChecklistUi.MutedText("Пароль от устройства", 11));
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Код разблокировки",
+            FontSize = 11,
+            Foreground = OnDark(184)
+        });
         panel.Children.Add(new TextBlock
         {
             Text = _passwordFromJob,
-            FontSize = 24,
+            FontSize = 22,
             FontWeight = FontWeights.Bold,
-            Foreground = ChecklistUi.TextBrush
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 2, 0, 0)
         });
-        return panel;
+        return card;
     }
 
     private Button SimButton(string text, string value)
@@ -503,13 +472,13 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             BorderBrush = ChecklistUi.CardEdge,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(14, 10, 14, 10),
-            Margin = new Thickness(0, 0, 0, 10),
+            Padding = new Thickness(12, 8, 12, 8),
+            Margin = new Thickness(0, 0, 0, 8),
             SnapsToDevicePixels = true
         };
         var wrap = new StackPanel();
         card.Child = wrap;
-        var uniform = new UniformGrid { Rows = 1, Height = 5, Margin = new Thickness(0, 2, 0, 6) };
+        var uniform = new UniformGrid { Rows = 1, Height = 5, Margin = new Thickness(0, 0, 0, 5) };
         foreach (var _ in _config.Groups)
         {
             var dot = new Border
@@ -571,7 +540,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         stack.Children.Add(card);
 
         // Заголовок этапа: «ЭТАП 01», название группы, счётчик, «Всё исправно»
-        var head = new Grid { Margin = new Thickness(18, 14, 18, 8) };
+        var head = new Grid { Margin = new Thickness(14, 10, 14, 6) };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var headTexts = new StackPanel();
@@ -584,10 +553,10 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         headTexts.Children.Add(_kicker);
         _heading = new TextBlock
         {
-            FontSize = 19,
+            FontSize = 17,
             FontWeight = FontWeights.SemiBold,
             Foreground = ChecklistUi.TextBrush,
-            Margin = new Thickness(0, 2, 0, 0)
+            Margin = new Thickness(0, 1, 0, 0)
         };
         headTexts.Children.Add(_heading);
         head.Children.Add(headTexts);
@@ -618,7 +587,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         head.Children.Add(headRight);
         cardStack.Children.Add(head);
 
-        _rowsPanel = new StackPanel { Margin = new Thickness(18, 0, 18, 4) };
+        _rowsPanel = new StackPanel { Margin = new Thickness(14, 0, 14, 2) };
         cardStack.Children.Add(_rowsPanel);
 
         // Справка по клавишам — всегда видна внизу панели (без всплывающих подсказок,
@@ -627,14 +596,14 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         {
             Background = ChecklistUi.FieldBg,
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(12, 8, 12, 8),
-            Margin = new Thickness(18, 6, 18, 8)
+            Padding = new Thickness(10, 5, 10, 5),
+            Margin = new Thickness(14, 4, 14, 8)
         };
         keyHelp.Child = new TextBlock
         {
-            Text = "Клавиатура:  1 — исправно · 2 — дефект · 3 — не проверено · " +
-                   "C — комментарий пункта · Enter — далее · Backspace — назад · Esc — отменить автопереход",
-            FontSize = 11,
+            Text = "1 — исправно · 2 — дефект · 3 — не проверено · C — комментарий · " +
+                   "Enter — далее · Backspace — назад · Esc — отмена автоперехода",
+            FontSize = 10.5,
             Foreground = ChecklistUi.MutedBrush,
             TextWrapping = TextWrapping.Wrap
         };
@@ -731,8 +700,11 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         for (var i = 0; i < _stepDots.Count; i++)
         {
             var stageDone = _config.Groups[i].Items.All(item => ChecklistRules.StateOf(_states, item.Id) != ItemState.Empty);
+            // Этап с дефектом — красный сегмент (2.48): зелёный «заполнен» вводил в заблуждение
+            var stageBad = _config.Groups[i].Items.Any(item => ChecklistRules.StateOf(_states, item.Id) == ItemState.Bad);
             _stepDots[i].Background = i == _step
                 ? ChecklistUi.AccentBrush
+                : stageBad ? ChecklistUi.BadBrush
                 : stageDone ? ChecklistUi.OkBrush : ChecklistUi.FieldBg;
         }
         _stepTitle.Text = $"Этап {_step + 1} из {_config.Groups.Count}";
@@ -929,10 +901,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             return;
         }
         var missing = ChecklistRules.MissingItems(_config, _states).Count;
-        var battery = Battery();
-        if (battery == -1)
-            _statusText.Text = "Ёмкость АКБ — целое число от 1 до 100 (или оставьте поле пустым)";
-        else if (missing > 0)
+        if (missing > 0)
             _statusText.Text = last
                 ? "Осталось отметить: " + missing + " " + ItemsWord(missing)
                 : "Осталось отметить: " +
@@ -948,7 +917,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
     private bool SaveReady()
     {
         var missing = ChecklistRules.MissingItems(_config, _states).Count;
-        return missing == 0 && Battery() != -1;
+        return missing == 0;
     }
 
     // ---------- Умный переход между этапами (ТЗ раздел 5) ----------
@@ -1141,14 +1110,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
     // ---------- Сохранение ----------
 
-    /// <summary>null — поле пустое (допустимо), -1 — введено не число, иначе процент.</summary>
-    private int? Battery()
-    {
-        var text = _batteryBox.Text.Trim();
-        if (text.Length == 0) return null;
-        return int.TryParse(text, out var value) ? value : -1;
-    }
-
     private static string ItemsWord(int n) =>
         n % 10 == 1 && n % 100 != 11 ? "пункт" :
         n % 10 is >= 2 and <= 4 && n % 100 is < 10 or >= 20 ? "пункта" : "пунктов";
@@ -1164,7 +1125,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             Model = _modelBox is not null ? _modelBox.Text.Trim() : _modelFromJob,
             // цвет и память вписывает менеджер в поле «Устройство» заявки — в модель они уже входят
             Imei = _imeiBox is not null ? _imeiBox.Text.Trim() : _imeiFromJob,
-            BatteryPercent = Battery() is int b and >= 1 and <= 100 ? b : null,
+            // АКБ на приёмке не измеряем (2.48): остаток смотрит мастер в окне
+            // «Проверка после ремонта», откуда он уходит в отчёт «было → стало»
+            BatteryPercent = null,
             LiquidIndicator = _signs, // внешние признаки влаги: "signs" / "noSigns" / ""
             Accessories = _simTray
         },
@@ -1191,8 +1154,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
     private void TrySave()
     {
-        var battery = Battery();
-        if (battery == -1 || !ChecklistRules.CanSaveIntake(_config, _states))
+        if (!ChecklistRules.CanSaveIntake(_config, _states))
         {
             UpdateStageUi();
             return;
@@ -1226,7 +1188,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
                 _videos = data.MediaCount.Videos;
                 if (_modelBox is not null && data.Device.Model.Length > 0) _modelBox.Text = data.Device.Model;
                 if (_imeiBox is not null) _imeiBox.Text = data.Device.Imei;
-                _batteryBox.Text = data.Device.BatteryPercent?.ToString() ?? "";
                 _signs = data.Device.LiquidIndicator switch
                 {
                     LiquidIndicatorNames.Signs => LiquidIndicatorNames.Signs,
@@ -1351,7 +1312,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
             Root = new Border
             {
-                Padding = new Thickness(10, 8, 10, 8),
+                Padding = new Thickness(10, 6, 10, 6),
                 BorderBrush = ChecklistUi.LineBrush,
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Background = Brushes.Transparent,
