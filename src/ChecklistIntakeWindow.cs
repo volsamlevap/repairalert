@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -14,12 +15,13 @@ using ServisLegko.Core.Checklist;
 namespace RepairAlert;
 
 /// <summary>
-/// Окно «Приёмка устройства» (модуль «Чеклист iPhone», 2.46): 18 пунктов в 7 группах,
-/// блок «Диагностика» по порядку, составные пункты с чипами частей, шапка устройства
-/// (АКБ, датчики влаги, комплектность), фото/видео через существующий QR-диалог,
-/// черновик после каждого изменения. Открывается автоматически после «Принять»
-/// и кнопкой «Приёмка устройства» в карточке заявки. Отправка менеджеру — шаг 4.
-/// Правила (кто обязателен, что блокирует сохранение) — в ServisLegko.Core, здесь только UI.
+/// Окно «Приёмка устройства» (модуль «Чеклист iPhone», 2.48): 18 пунктов в 7 этапах,
+/// по одному этапу за раз. Пошаговый интерфейс по ТЗ на обновление чеклиста v2.47:
+/// индикатор прогресса из 7 сегментов, активный пункт, клавиатура (1/2/3 — отметки,
+/// C — комментарий, Enter — далее, Backspace — назад, Esc — отменить автопереход,
+/// Ctrl+Enter — сохранить), автоматический переход через 2 секунды после заполнения
+/// этапа. Бизнес-логика (порядок диагностики, «Всё исправно», «Устройство не включается»,
+/// черновик, фото/видео, сохранение) — без изменений, правила — в ServisLegko.Core.
 /// </summary>
 internal sealed class ChecklistIntakeWindow : BaseWindow
 {
@@ -35,17 +37,30 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
     private readonly Dictionary<string, string> _comments = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _failedParts = new(StringComparer.Ordinal);
     private readonly List<ItemRow> _rows = new();
-    private readonly List<GroupSection> _sections = new();
-    private bool _diagWasComplete;
     private bool _loading;
     // Черновик на диск — с задержкой 400 мс (2.48): не писать файл на каждый символ
     private readonly DispatcherTimer _draftDebounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private bool _draftDirty;
 
-    private TextBlock _progressText = null!;
-    private ProgressBar _progressBar = null!;
-    private Button _saveButton = null!;
-    private TextBlock _saveHint = null!;
+    // Пошаговый интерфейс (ТЗ на обновление чеклиста v2.47)
+    private int _step;                 // текущий этап, 0..Groups.Count-1
+    private int _activeIndex;          // активный пункт текущего этапа
+    private DispatcherTimer? _autoTimer;  // ожидающий автоматический переход (2 секунды)
+    private bool _autoCancelled;       // пользователь отменил автопереход клавишей Esc
+
+    private readonly List<Border> _stepDots = new();
+    private TextBlock _stepTitle = null!;
+    private TextBlock _overallText = null!;
+    private TextBlock _kicker = null!;
+    private TextBlock _heading = null!;
+    private TextBlock _stageCounter = null!;
+    private Button _allOkButton = null!;
+    private Border _diagNote = null!;
+    private StackPanel _rowsPanel = null!;
+    private Button _backButton = null!;
+    private Button _nextButton = null!;
+    private TextBlock _statusText = null!;
+
     private TextBlock _photoHint = null!;
     private TextBlock _photoCount = null!;
 
@@ -65,6 +80,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
     private string _signs = "";      // "" | "signs" | "noSigns" (LiquidIndicatorNames)
     private int _photos;
     private int _videos;
+
+    private ChecklistGroupConfig CurrentGroup => _config.Groups[_step];
+    private int LastStep => _config.Groups.Count - 1;
 
     /// <param name="deliverFactory">вызывается при каждом открытии QR-окна и возвращает
     /// делегат доставки файла (путь, имя) → null при успехе / текст ошибки; файлы уходят
@@ -95,21 +113,22 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         var root = new Grid { Margin = new Thickness(22, 16, 22, 14) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // заголовок + «…»
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // шапка устройства
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // прогресс
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // группы
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // индикатор этапов
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // пункты этапа
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // предупреждение о фото
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // подвал
         Content = root;
 
         BuildTitleRow(root);
         BuildDeviceCard(root);
-        BuildProgress(root);
-        BuildGroups(root);
+        BuildStepper(root);
+        BuildStagePanel(root);
         BuildFooter(root);
 
         LoadDraftOrResult();
-        RefreshAll();
-        ExpandFirstIncomplete();
+        // Начинаем с первого незаполненного этапа (порядок этапов совпадает с порядком
+        // групп конфига; если всё заполнено — с диагностики, дальше можно листать)
+        EnterStage(FirstIncompleteStep());
 
         _draftDebounce.Tick += (_, _) => { _draftDebounce.Stop(); SaveDraftNow(); };
         // Закрытие окна: недописанный по таймеру черновик сохраняем сразу, чтобы не потерять
@@ -132,7 +151,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             Foreground = ChecklistUi.TextBrush
         });
         stack.Children.Add(ChecklistUi.MutedText(
-            "Заявка " + _orderId + " · черновик сохраняется автоматически · клавиши 1/2/3 — отметки, Ctrl+Enter — сохранить", 12));
+            "Заявка " + _orderId + " · черновик сохраняется автоматически · клавиши: " +
+            "1 — исправно, 2 — дефект, 3 — не проверено, C — комментарий, Enter — далее, " +
+            "Backspace — назад, Esc — отменить автопереход, Ctrl+Enter — сохранить", 12));
         row.Children.Add(stack);
 
         var more = new Button
@@ -244,7 +265,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         _batteryBox.ToolTip = "Целое число от 1 до 100. Пусто — если измерить нельзя.";
         _batteryBox.TextChanged += (_, _) =>
         {
-            RefreshSaveState();
+            UpdateStageUi();
             SaveDraft();
         };
         row3.Children.Add(Labeled("Ёмкость АКБ, %", _batteryBox));
@@ -392,42 +413,53 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         return panel;
     }
 
-    // ---------- Прогресс ----------
+    // ---------- Индикатор этапов (ТЗ на обновление чеклиста, раздел 3) ----------
 
-    private void BuildProgress(Grid root)
+    private void BuildStepper(Grid root)
     {
-        var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _progressText = new TextBlock
+        var wrap = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var uniform = new UniformGrid { Rows = 1, Height = 5, Margin = new Thickness(0, 2, 0, 6) };
+        foreach (var _ in _config.Groups)
         {
-            FontSize = 13,
+            var dot = new Border
+            {
+                CornerRadius = new CornerRadius(3),
+                Background = ChecklistUi.FieldBg,
+                Margin = new Thickness(0, 0, 5, 0)
+            };
+            // равные сегменты во всю ширину даёт UniformGrid
+            _stepDots.Add(dot);
+            uniform.Children.Add(dot);
+        }
+        wrap.Children.Add(uniform);
+
+        var meta = new Grid();
+        meta.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        meta.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _stepTitle = new TextBlock
+        {
+            FontSize = 12,
             FontWeight = FontWeights.SemiBold,
-            Foreground = ChecklistUi.TextBrush,
-            VerticalAlignment = VerticalAlignment.Center
+            Foreground = ChecklistUi.TextBrush
         };
-        row.Children.Add(_progressText);
-        var total = _config.AllItems().Count();
-        _progressBar = new ProgressBar
+        meta.Children.Add(_stepTitle);
+        _overallText = new TextBlock
         {
-            Minimum = 0,
-            Maximum = total,
-            Height = 6,
-            Margin = new Thickness(12, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Background = ChecklistUi.FieldBg,
-            Foreground = ChecklistUi.AccentBrush,
-            BorderThickness = new Thickness(0)
+            FontSize = 11,
+            Foreground = ChecklistUi.MutedBrush,
+            HorizontalAlignment = HorizontalAlignment.Right
         };
-        Grid.SetColumn(_progressBar, 1);
-        row.Children.Add(_progressBar);
-        Grid.SetRow(row, 2);
-        root.Children.Add(row);
+        Grid.SetColumn(_overallText, 1);
+        meta.Children.Add(_overallText);
+        wrap.Children.Add(meta);
+
+        Grid.SetRow(wrap, 2);
+        root.Children.Add(wrap);
     }
 
-    // ---------- Группы пунктов ----------
+    // ---------- Панель этапа: заголовок, пункты, подсказка по клавишам ----------
 
-    private void BuildGroups(Grid root)
+    private void BuildStagePanel(Grid root)
     {
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var stack = new StackPanel();
@@ -435,15 +467,222 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         Grid.SetRow(scroll, 3);
         root.Children.Add(scroll);
 
-        foreach (var group in _config.Groups)
+        var card = new Border
         {
-            var section = new GroupSection(this, group);
-            _sections.Add(section);
-            stack.Children.Add(section.Card);
-        }
+            Background = ChecklistUi.CardBg,
+            BorderBrush = ChecklistUi.CardEdge,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            SnapsToDevicePixels = true
+        };
+        var cardStack = new StackPanel();
+        card.Child = cardStack;
+        stack.Children.Add(card);
+
+        // Заголовок этапа: «ЭТАП 01», название группы, счётчик, «Всё исправно»
+        var head = new Grid { Margin = new Thickness(18, 14, 18, 8) };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var headTexts = new StackPanel();
+        _kicker = new TextBlock
+        {
+            FontSize = 10,
+            FontWeight = FontWeights.Bold,
+            Foreground = ChecklistUi.AccentBrush
+        };
+        headTexts.Children.Add(_kicker);
+        _heading = new TextBlock
+        {
+            FontSize = 19,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = ChecklistUi.TextBrush,
+            Margin = new Thickness(0, 2, 0, 0)
+        };
+        headTexts.Children.Add(_heading);
+        head.Children.Add(headTexts);
+
+        var headRight = new StackPanel { Orientation = Orientation.Horizontal };
+        _stageCounter = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = ChecklistUi.MutedBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0)
+        };
+        headRight.Children.Add(_stageCounter);
+        _allOkButton = new Button
+        {
+            Content = "Всё исправно в этом блоке",
+            MinHeight = 28,
+            Padding = new Thickness(10, 1, 10, 1),
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Background = ChecklistUi.FieldBg,
+            Foreground = ChecklistUi.AccentBrush,
+            ToolTip = "Отметить «✓ Исправно» все непомеченные пункты блока"
+        };
+        _allOkButton.Click += (_, _) => ApplyAllOk();
+        headRight.Children.Add(_allOkButton);
+        Grid.SetColumn(headRight, 1);
+        head.Children.Add(headRight);
+        cardStack.Children.Add(head);
+
+        _rowsPanel = new StackPanel { Margin = new Thickness(18, 0, 18, 4) };
+        cardStack.Children.Add(_rowsPanel);
+
+        // Справка по клавишам — всегда видна внизу панели (без всплывающих подсказок,
+        // как и раньше: про горячие клавиши написано в интерфейсе, не во всплывашках)
+        var keyHelp = new Border
+        {
+            Background = ChecklistUi.FieldBg,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8, 12, 8),
+            Margin = new Thickness(18, 6, 18, 8)
+        };
+        keyHelp.Child = new TextBlock
+        {
+            Text = "Клавиатура:  1 — исправно · 2 — дефект · 3 — не проверено · " +
+                   "C — комментарий пункта · Enter — далее · Backspace — назад · Esc — отменить автопереход",
+            FontSize = 11,
+            Foreground = ChecklistUi.MutedBrush,
+            TextWrapping = TextWrapping.Wrap
+        };
+        cardStack.Children.Add(keyHelp);
+
+        // Пояснение у диагностики: без неё остальные этапы недоступны (ТЗ раздел 3)
+        _diagNote = new Border
+        {
+            Background = ChecklistUi.FieldBg,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8, 12, 8),
+            Margin = new Thickness(0, 8, 0, 0),
+            Child = new TextBlock
+            {
+                Text = "Сначала заверши диагностику — после этого откроется следующий блок.",
+                FontSize = 11,
+                Foreground = ChecklistUi.MutedBrush
+            }
+        };
+        stack.Children.Add(_diagNote);
     }
 
-    // ---------- Подвал: фото (QR), «Заполнить позже», сохранение ----------
+    // ---------- Переходы между этапами ----------
+
+    private int FirstIncompleteStep()
+    {
+        for (var i = 0; i < _config.Groups.Count; i++)
+            if (_config.Groups[i].Items.Any(item => ChecklistRules.StateOf(_states, item.Id) == ItemState.Empty))
+                return i;
+        return 0;
+    }
+
+    private void EnterStage(int step)
+    {
+        StopAutoTimer();
+        _autoCancelled = false;
+        _step = Math.Clamp(step, 0, LastStep);
+        RebuildRows();
+        // активный пункт — первый неотмеченный, иначе последний (ТЗ раздел 4:
+        // предсказуемое перемещение активной строки)
+        var firstEmpty = CurrentGroup.Items.FindIndex(item => ChecklistRules.StateOf(_states, item.Id) == ItemState.Empty);
+        _activeIndex = firstEmpty >= 0 ? firstEmpty : CurrentGroup.Items.Count - 1;
+        UpdateStageUi();
+        // Фокус на триплет активного пункта — клавиши 1/2/3 работают без мыши
+        _rowsPanel.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (_activeIndex >= 0 && _activeIndex < _rows.Count) _rows[_activeIndex].Triplet.FocusOk();
+        });
+    }
+
+    private void RebuildRows()
+    {
+        _rows.Clear();
+        _rowsPanel.Children.Clear();
+        foreach (var item in CurrentGroup.Items)
+        {
+            var row = new ItemRow(this, item);
+            _rows.Add(row);
+            _rowsPanel.Children.Add(row.Root);
+        }
+        foreach (var row in _rows) row.SyncFromStates(_states, openCommentOnBad: false);
+        PaintActive();
+    }
+
+    private void GoNext()
+    {
+        if (!StageComplete()) return;
+        if (_step == LastStep)
+        {
+            TrySave();
+            return;
+        }
+        EnterStage(_step + 1);
+    }
+
+    private void GoBack()
+    {
+        if (_step == 0) return;
+        EnterStage(_step - 1); // «Назад» не теряет введённые значения (ТЗ раздел 3)
+    }
+
+    private bool StageComplete() =>
+        CurrentGroup.Items.All(item => ChecklistRules.StateOf(_states, item.Id) != ItemState.Empty);
+
+    /// <summary>Обновить индикатор этапов, заголовок, счётчики и состояние кнопок
+    /// после любого изменения отметок или перехода.</summary>
+    private void UpdateStageUi()
+    {
+        var group = CurrentGroup;
+        var doneInGroup = group.Items.Count(item => ChecklistRules.StateOf(_states, item.Id) != ItemState.Empty);
+        var totalDone = _config.AllItems().Count(item => ChecklistRules.StateOf(_states, item.Id) != ItemState.Empty);
+        var total = _config.AllItems().Count();
+
+        for (var i = 0; i < _stepDots.Count; i++)
+        {
+            var stageDone = _config.Groups[i].Items.All(item => ChecklistRules.StateOf(_states, item.Id) != ItemState.Empty);
+            _stepDots[i].Background = i == _step
+                ? ChecklistUi.AccentBrush
+                : stageDone ? ChecklistUi.OkBrush : ChecklistUi.FieldBg;
+        }
+        _stepTitle.Text = $"Этап {_step + 1} из {_config.Groups.Count}";
+        _overallText.Text = $"{totalDone} из {total} проверок";
+        _kicker.Text = "ЭТАП " + (_step + 1).ToString("00");
+        _heading.Text = group.Title;
+        _stageCounter.Text = $"{doneInGroup} / {group.Items.Count}";
+        // «Всё исправно» — только для групп, где разрешено (на диагностику не действует)
+        var bulkAllowed = !group.Mandatory && group.BulkOk && ChecklistRules.IsGroupEnabled(_config, _states, group);
+        _allOkButton.Visibility = bulkAllowed ? Visibility.Visible : Visibility.Collapsed;
+        _allOkButton.IsEnabled = doneInGroup < group.Items.Count;
+        _diagNote.Visibility = _step == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        PaintRowAvailability();
+        PaintActive();
+        UpdateNav();
+        UpdatePhotoBadge();
+    }
+
+    /// <summary>Доступность пунктов текущего этапа: диагностика — строго по порядку,
+    /// остальные группы доступны, только когда диагностика заполнена (правила — в Core).</summary>
+    private void PaintRowAvailability()
+    {
+        foreach (var row in _rows)
+            row.SetEnabled(ChecklistRules.IsItemEnabled(_config, _states, row.Config));
+    }
+
+    private void PaintActive()
+    {
+        for (var i = 0; i < _rows.Count; i++)
+            _rows[i].SetActive(i == _activeIndex);
+    }
+
+    private void SetActiveRow(int index)
+    {
+        if (index < 0 || index >= _rows.Count) return;
+        _activeIndex = index;
+        PaintActive();
+    }
+
+    // ---------- Подвал: фото (QR), «Заполнить позже», навигация, сохранение ----------
 
     private void BuildFooter(Grid root)
     {
@@ -461,8 +700,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         var footer = new Grid { Margin = new Thickness(0, 4, 0, 0) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // QR
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // заполнить позже
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // причина
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // сохранить
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // статус
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // назад
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // далее / сохранить
 
         var photo = new Button
         {
@@ -512,7 +752,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         Grid.SetColumn(later, 1);
         footer.Children.Add(later);
 
-        _saveHint = new TextBlock
+        _statusText = new TextBlock
         {
             FontSize = 12,
             Foreground = ChecklistUi.MutedBrush,
@@ -521,26 +761,122 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(8, 0, 12, 0)
         };
-        Grid.SetColumn(_saveHint, 2);
-        footer.Children.Add(_saveHint);
+        Grid.SetColumn(_statusText, 2);
+        footer.Children.Add(_statusText);
 
-        _saveButton = new Button
+        _backButton = new Button
         {
-            Content = "Сохранить и начать ремонт",
+            Content = "← Назад",
+            MinHeight = 42,
+            Padding = new Thickness(14, 4, 14, 4),
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            Background = ChecklistUi.CardBg,
+            Foreground = ChecklistUi.TextBrush,
+            BorderBrush = ChecklistUi.CardEdge,
+            BorderThickness = new Thickness(1),
+            ToolTip = "Вернуться на предыдущий этап (Backspace) — отметки не теряются"
+        };
+        _backButton.Click += (_, _) => GoBack();
+        Grid.SetColumn(_backButton, 3);
+        footer.Children.Add(_backButton);
+
+        _nextButton = new Button
+        {
             MinHeight = 42,
             Padding = new Thickness(18, 4, 18, 4),
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
             Background = ChecklistUi.AccentBrush,
             Foreground = Brushes.White,
-            ToolTip = "Активна, когда отмечены все 18 пунктов (Ctrl+Enter)"
+            Margin = new Thickness(6, 0, 0, 0)
         };
-        _saveButton.Click += (_, _) => TrySave();
-        Grid.SetColumn(_saveButton, 3);
-        footer.Children.Add(_saveButton);
+        _nextButton.Click += (_, _) => GoNext();
+        Grid.SetColumn(_nextButton, 4);
+        footer.Children.Add(_nextButton);
 
         Grid.SetRow(footer, 5);
         root.Children.Add(footer);
+    }
+
+    /// <summary>Состояние кнопок навигации и текст статуса в подвале.
+    /// Действие завершения на последнем этапе — «Сохранить и начать ремонт»
+    /// (автоперехода за пределы последнего этапа нет, ТЗ раздел 5).</summary>
+    private void UpdateNav()
+    {
+        var complete = StageComplete();
+        _backButton.IsEnabled = _step > 0;
+        var last = _step == LastStep;
+        _nextButton.Content = last ? "Сохранить и начать ремонт" : "Далее →";
+        _nextButton.IsEnabled = last ? SaveReady() : complete;
+        _nextButton.ToolTip = last
+            ? "Активна, когда отмечены все 18 пунктов (Ctrl+Enter)"
+            : "Перейти к следующему этапу (Enter) — активна, когда все пункты этапа отмечены";
+
+        if (_autoTimer is not null)
+        {
+            _statusText.Text = "Этап заполнен. Переход дальше через 2 секунды — Esc отмена";
+            return;
+        }
+        var missing = ChecklistRules.MissingItems(_config, _states).Count;
+        var battery = Battery();
+        if (battery == -1)
+            _statusText.Text = "Ёмкость АКБ — целое число от 1 до 100 (или оставьте поле пустым)";
+        else if (missing > 0)
+            _statusText.Text = last
+                ? "Осталось отметить: " + missing + " " + ItemsWord(missing)
+                : "Осталось отметить: " +
+                  CurrentGroup.Items.Count(item => ChecklistRules.StateOf(_states, item.Id) == ItemState.Empty) +
+                  " " + ItemsWord(CurrentGroup.Items.Count(item => ChecklistRules.StateOf(_states, item.Id) == ItemState.Empty)) +
+                  " в этом блоке";
+        else if (last)
+            _statusText.Text = "Все этапы пройдены — можно сохранять";
+        else
+            _statusText.Text = "Можно переходить к следующему этапу";
+    }
+
+    private bool SaveReady()
+    {
+        var missing = ChecklistRules.MissingItems(_config, _states).Count;
+        return missing == 0 && Battery() != -1;
+    }
+
+    // ---------- Умный переход между этапами (ТЗ раздел 5) ----------
+
+    /// <summary>После заполнения всех пунктов этапа — таймер на 2 секунды, затем
+    /// автоматический переход. Esc отменяет только ожидающий переход; если этап снова
+    /// стал незаполненным — таймер останавливается. Одновременно таймеров не бывает.</summary>
+    private void ScheduleAuto()
+    {
+        StopAutoTimer();
+        var complete = StageComplete();
+        if (!complete) _autoCancelled = false;
+        if (complete && !_autoCancelled && _step < LastStep)
+        {
+            _autoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _autoTimer.Tick += (_, _) =>
+            {
+                StopAutoTimer();
+                EnterStage(_step + 1);
+            };
+            _autoTimer.Start();
+        }
+        UpdateNav();
+    }
+
+    private void StopAutoTimer()
+    {
+        if (_autoTimer is null) return;
+        _autoTimer.Stop();
+        _autoTimer = null;
+    }
+
+    private void CancelAutoByEsc()
+    {
+        if (_autoTimer is null) return;
+        StopAutoTimer();
+        _autoCancelled = true;
+        _statusText.Text = "Автопереход отменён. Остаёмся на этом этапе — нажми «Далее», когда будешь готов.";
     }
 
     // ---------- Фото и видео через существующий QR-диалог (ТЗ раздел 8) ----------
@@ -592,35 +928,19 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         // при ✕ раскрываются чипы частей и комментарий (ТЗ раздел 6)
         row.ShowChips(state == ItemState.Bad && row.Config.HasParts);
         if (state == ItemState.Bad) row.ShowComment(true);
-        RefreshAll();
         SaveDraft();
-        // ✓/—: фокус сам переходит к следующему неотмеченному пункту — мастер
-        // проходит чеклист клавишами 1/2/3 без мыши. При ✕ фокус остаётся
-        // в только что открывшемся комментарии.
-        if (state is ItemState.Ok or ItemState.Na) FocusNextEmpty(row);
-    }
-
-    /// <summary>Фокус на следующий неотмеченный доступный пункт; если он в другой
-    /// группе — аккордеон сам переключается на неё.</summary>
-    private void FocusNextEmpty(ItemRow current)
-    {
-        var index = _rows.IndexOf(current);
-        if (index < 0) return;
-        for (var step = 1; step <= _rows.Count; step++)
+        UpdateStageUi();
+        ScheduleAuto();
+        // ✓/—: активная строка перемещается к следующему незаполненному пункту этапа;
+        // если таких нет — активной остаётся последняя строка до перехода (ТЗ раздел 4).
+        // При ✕ фокус остаётся в только что открывшемся комментарии.
+        if (state is ItemState.Ok or ItemState.Na)
         {
-            var row = _rows[(index + step) % _rows.Count];
-            if (ChecklistRules.StateOf(_states, row.Config.Id) != ItemState.Empty) continue;
-            if (!row.Triplet.IsEnabled) continue;
-            var section = _sections.FirstOrDefault(s => s.Config.Items.Contains(row.Config));
-            if (section is null) continue;
-            if (!section.Expanded)
-            {
-                foreach (var s in _sections) s.SetExpanded(false);
-                section.SetExpanded(true);
-            }
-            row.Root.BringIntoView();
-            row.Triplet.FocusOk();
-            return;
+            var index = _rows.IndexOf(row);
+            var next = _rows.FindIndex(r => ChecklistRules.StateOf(_states, r.Config.Id) == ItemState.Empty);
+            _activeIndex = next >= 0 ? next : (index >= 0 ? index : _activeIndex);
+            PaintActive();
+            if (_activeIndex >= 0 && _activeIndex < _rows.Count) _rows[_activeIndex].Triplet.FocusOk();
         }
     }
 
@@ -631,7 +951,15 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         SaveDraft();
     }
 
-    private void ToggleComment(ItemRow row) => row.ShowComment(!row.CommentOpen);
+    private void ToggleComment(ItemRow row)
+    {
+        row.ShowComment(!row.CommentOpen);
+        if (row.CommentOpen)
+        {
+            var index = _rows.IndexOf(row);
+            if (index >= 0) SetActiveRow(index);
+        }
+    }
 
     private void TogglePart(ItemRow row, string part)
     {
@@ -646,13 +974,17 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         SaveDraft();
     }
 
-    private void ApplyAllOk(GroupSection section)
+    private void ApplyAllOk()
     {
-        if (!ChecklistRules.ApplyAllOk(section.Config, _states)) return;
-        foreach (var row in _rows.Where(r => section.Config.Items.Contains(r.Config)))
-            row.SyncFromStates(_states, openCommentOnBad: false);
-        RefreshAll();
+        if (!ChecklistRules.ApplyAllOk(CurrentGroup, _states)) return;
+        foreach (var row in _rows) row.SyncFromStates(_states, openCommentOnBad: false);
         SaveDraft();
+        UpdateStageUi();
+        ScheduleAuto();
+        // активный пункт — первый незаполненный (их нет — последний)
+        var firstEmpty = _rows.FindIndex(r => ChecklistRules.StateOf(_states, r.Config.Id) == ItemState.Empty);
+        _activeIndex = firstEmpty >= 0 ? firstEmpty : _rows.Count - 1;
+        PaintActive();
     }
 
     /// <summary>«Устройство не включается» (ТЗ раздел 6): diag.reboot = ✕, остальная
@@ -665,45 +997,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             return;
         ChecklistRules.ApplyDeviceDead(_config, _states);
         foreach (var row in _rows) row.SyncFromStates(_states, openCommentOnBad: false);
-        RefreshAll();
         SaveDraft();
-    }
-
-    private void ToggleSection(GroupSection section)
-    {
-        // аккордеон: открытая группа одна — список из 18 пунктов не превращается в простыню
-        var expand = !section.Expanded;
-        foreach (var s in _sections) s.SetExpanded(false);
-        if (expand) section.SetExpanded(true);
-    }
-
-    private void ExpandFirstIncomplete()
-    {
-        var target = _sections.FirstOrDefault(s =>
-                         s.Config.Items.Any(i => ChecklistRules.StateOf(_states, i.Id) == ItemState.Empty))
-                     ?? _sections.FirstOrDefault();
-        foreach (var s in _sections) s.SetExpanded(ReferenceEquals(s, target));
-    }
-
-    private void RefreshAll()
-    {
-        // доступность пунктов: диагностика по порядку, остальные группы — после неё (ТЗ раздел 6)
-        foreach (var row in _rows)
-            row.SetEnabled(ChecklistRules.IsItemEnabled(_config, _states, row.Config));
-        foreach (var section in _sections)
-            section.Refresh(_config, _states);
-        // диагностика только что заполнена — раскрываем первую неполную группу
-        var diagComplete = ChecklistRules.DiagComplete(_config, _states);
-        if (diagComplete && !_diagWasComplete) ExpandFirstIncomplete();
-        _diagWasComplete = diagComplete;
-
-        var done = _config.AllItems().Count(i => ChecklistRules.StateOf(_states, i.Id) != ItemState.Empty);
-        var total = _config.AllItems().Count();
-        _progressText.Text = $"Проверено {done} из {total}";
-        _progressBar.Value = done;
-
-        RefreshSaveState();
-        UpdatePhotoBadge();
+        UpdateStageUi();
+        ScheduleAuto();
     }
 
     // ---------- Сохранение ----------
@@ -714,21 +1010,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         var text = _batteryBox.Text.Trim();
         if (text.Length == 0) return null;
         return int.TryParse(text, out var value) ? value : -1;
-    }
-
-    private void RefreshSaveState()
-    {
-        var missing = ChecklistRules.MissingItems(_config, _states);
-        var battery = Battery();
-        string hint;
-        if (battery == -1)
-            hint = "Ёмкость АКБ — целое число от 1 до 100 (или оставьте поле пустым)";
-        else if (missing.Count > 0)
-            hint = "Осталось отметить: " + missing.Count + " " + ItemsWord(missing.Count);
-        else
-            hint = "";
-        _saveButton.IsEnabled = hint.Length == 0;
-        _saveHint.Text = hint;
     }
 
     private static string ItemsWord(int n) =>
@@ -776,7 +1057,7 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         var battery = Battery();
         if (battery == -1 || !ChecklistRules.CanSaveIntake(_config, _states))
         {
-            RefreshSaveState();
+            UpdateStageUi();
             return;
         }
         var result = BuildResult();
@@ -823,8 +1104,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
                 _simTray = data.Device.Accessories;
                 PaintSim();
             }
-            foreach (var row in _rows) row.SyncFromStates(_states, openCommentOnBad: false);
-            _diagWasComplete = ChecklistRules.DiagComplete(_config, _states);
         }
         finally
         {
@@ -832,19 +1111,34 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         }
     }
 
-    // ---------- Клавиатура (ТЗ раздел 8): 1/2/3 — отметки, Ctrl+Enter — сохранить ----------
+    // ---------- Клавиатура (ТЗ на обновление чеклиста, раздел 4) ----------
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        if (e.Key == Key.Escape)
+        {
+            // В текстовом поле Esc обрабатывает само поле (сворачивает комментарий);
+            // на уровне окна Esc отменяет только ожидающий автоматический переход
+            if (Keyboard.FocusedElement is TextBox) return;
+            if (_autoTimer is not null)
+            {
+                CancelAutoByEsc();
+                e.Handled = true;
+            }
+            return;
+        }
         if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             TrySave();
             e.Handled = true;
             return;
         }
-        // в полях ввода цифры — это текст, а не отметки
+        // в полях ввода цифры и буквы — это текст, а не команды чеклиста
         if (Keyboard.FocusedElement is TextBox) return;
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 ||
+            (Keyboard.Modifiers & ModifierKeys.Alt) != 0) return; // системные сочетания не трогаем
+
         ItemState? pick = e.Key switch
         {
             Key.D1 or Key.NumPad1 => ItemState.Ok,
@@ -852,28 +1146,52 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             Key.D3 or Key.NumPad3 => ItemState.Na,
             _ => null
         };
-        if (pick is null) return;
-        var row = FocusedRow();
-        if (row is null || !row.Triplet.IsEnabled) return;
-        row.Triplet.Set(row.Triplet.State == pick.Value ? ItemState.Empty : pick.Value, notify: true);
-        e.Handled = true;
-    }
-
-    private ItemRow? FocusedRow()
-    {
-        var focused = Keyboard.FocusedElement as DependencyObject;
-        while (focused is not null)
+        if (pick is not null)
         {
-            if (focused is FrameworkElement { Tag: ItemRow row }) return row;
-            focused = VisualTreeHelper.GetParent(focused) ?? (focused as FrameworkElement)?.Parent;
+            if (_activeIndex < 0 || _activeIndex >= _rows.Count) return;
+            var row = _rows[_activeIndex];
+            if (!row.Triplet.IsEnabled) return;
+            if (pick.Value == ItemState.Na && !row.Config.AllowNa) return;
+            row.Triplet.Set(row.Triplet.State == pick.Value ? ItemState.Empty : pick.Value, notify: true);
+            e.Handled = true;
+            return;
         }
-        return null;
+        if (e.Key == Key.C)
+        {
+            // фокус в поле комментария текущего пункта (поле открывается, если закрыто)
+            if (_activeIndex < 0 || _activeIndex >= _rows.Count) return;
+            var row = _rows[_activeIndex];
+            row.ShowComment(true);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Enter)
+        {
+            // ручной переход вперёд, если этап заполнен (ТЗ разделы 4–5)
+            if (StageComplete())
+            {
+                GoNext();
+                e.Handled = true;
+            }
+            return;
+        }
+        if (e.Key == Key.Back)
+        {
+            if (_step > 0)
+            {
+                GoBack();
+                e.Handled = true;
+            }
+        }
     }
 
     // ---------- Строка пункта ----------
 
     private sealed class ItemRow
     {
+        private static readonly Brush ActiveBg = new SolidColorBrush(Color.FromRgb(0xF4, 0xF8, 0xFF));
+        private static readonly Brush ActiveEdge = new SolidColorBrush(Color.FromRgb(0xB9, 0xD5, 0xFF));
+
         private readonly ChecklistIntakeWindow _window;
         public readonly ChecklistItemConfig Config;
         public readonly StateTriplet Triplet;
@@ -896,10 +1214,16 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
             Root = new Border
             {
-                Padding = new Thickness(0, 8, 0, 8),
+                Padding = new Thickness(10, 8, 10, 8),
                 BorderBrush = ChecklistUi.LineBrush,
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Tag = this // для клавиш 1/2/3: окно ищет строку, в которой фокус
+                Background = Brushes.Transparent,
+                CornerRadius = new CornerRadius(8)
+            };
+            Root.MouseLeftButtonDown += (_, _) =>
+            {
+                var index = window._rows.IndexOf(this);
+                window.SetActiveRow(index);
             };
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1015,6 +1339,17 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             grid.Children.Add(controls);
         }
 
+        /// <summary>Визуальное выделение активного пункта (ТЗ раздел 4:
+        /// активный пункт должен быть визуально выделен).</summary>
+        public void SetActive(bool active)
+        {
+            Root.Background = active ? ActiveBg : Brushes.Transparent;
+            Root.BorderBrush = active ? ActiveEdge : ChecklistUi.LineBrush;
+            Root.BorderThickness = active
+                ? new Thickness(2)
+                : new Thickness(0, 0, 0, 1);
+        }
+
         public void SetEnabled(bool enabled)
         {
             Triplet.SetEnabled(enabled);
@@ -1062,151 +1397,6 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
                 var active = selected is not null && selected.Contains(part);
                 chip.Background = active ? ChecklistUi.BadBrush : ChecklistUi.FieldBg;
                 chip.Foreground = active ? Brushes.White : ChecklistUi.MutedBrush;
-            }
-        }
-    }
-
-    // ---------- Секция группы ----------
-
-    private sealed class GroupSection
-    {
-        public readonly ChecklistGroupConfig Config;
-        public readonly Border Card;
-        private readonly StackPanel _items;
-        private readonly TextBlock _arrow;
-        private readonly TextBlock _titleText;
-        private readonly TextBlock _counter;
-        private readonly Button? _allOk;
-
-        public bool Expanded { get; private set; }
-
-        public GroupSection(ChecklistIntakeWindow window, ChecklistGroupConfig config)
-        {
-            Config = config;
-            Card = new Border
-            {
-                Background = ChecklistUi.CardBg,
-                BorderBrush = ChecklistUi.CardEdge,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Margin = new Thickness(0, 0, 0, 10),
-                SnapsToDevicePixels = true
-            };
-            var stack = new StackPanel();
-            Card.Child = stack;
-
-            var header = new Border
-            {
-                Padding = new Thickness(14, 10, 14, 10),
-                Cursor = Cursors.Hand,
-                Background = Brushes.Transparent
-            };
-            var headGrid = new Grid();
-            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // стрелка
-            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // название
-            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // бейдж
-            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // счётчик
-            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // «Всё исправно»
-            _arrow = new TextBlock
-            {
-                Text = "▸",
-                FontSize = 13,
-                Foreground = ChecklistUi.MutedBrush,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0)
-            };
-            headGrid.Children.Add(_arrow);
-            _titleText = new TextBlock
-            {
-                Text = config.Title,
-                FontSize = 15,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = ChecklistUi.TextBrush,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(_titleText, 1);
-            headGrid.Children.Add(_titleText);
-            if (config.Mandatory)
-            {
-                var badge = new Border
-                {
-                    Background = ChecklistUi.BadgeBrush,
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(8, 2, 8, 2),
-                    Margin = new Thickness(8, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Child = new TextBlock
-                    {
-                        Text = "обязательно, по порядку",
-                        FontSize = 11,
-                        Foreground = Brushes.White
-                    }
-                };
-                Grid.SetColumn(badge, 2);
-                headGrid.Children.Add(badge);
-            }
-            _counter = new TextBlock
-            {
-                FontSize = 12,
-                Foreground = ChecklistUi.MutedBrush,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(_counter, 4);
-            headGrid.Children.Add(_counter);
-            // «Всё исправно» — только у необязательных групп (ТЗ раздел 6)
-            if (!config.Mandatory && config.BulkOk)
-            {
-                _allOk = new Button
-                {
-                    Content = "Всё исправно",
-                    MinHeight = 28,
-                    Padding = new Thickness(8, 1, 8, 1),
-                    FontSize = 12,
-                    Background = Brushes.Transparent,
-                    Foreground = ChecklistUi.AccentBrush,
-                    Margin = new Thickness(10, 0, 0, 0),
-                    ToolTip = "Отметить «✓ Исправно» все непомеченные пункты группы"
-                };
-                _allOk.Click += (_, _) => window.ApplyAllOk(this);
-                Grid.SetColumn(_allOk, 5);
-                headGrid.Children.Add(_allOk);
-            }
-            header.Child = headGrid;
-            header.MouseLeftButtonDown += (_, _) => window.ToggleSection(this);
-            stack.Children.Add(header);
-
-            _items = new StackPanel { Margin = new Thickness(14, 0, 14, 6), Visibility = Visibility.Collapsed };
-            foreach (var item in config.Items)
-            {
-                var row = new ItemRow(window, item);
-                window._rows.Add(row);
-                _items.Children.Add(row.Root);
-            }
-            stack.Children.Add(_items);
-        }
-
-        public void SetExpanded(bool expanded)
-        {
-            Expanded = expanded;
-            _items.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-            _arrow.Text = expanded ? "▾" : "▸";
-        }
-
-        /// <summary>Счётчик «N из M», доступность «Всё исправно», приглушение недоступной группы.</summary>
-        public void Refresh(ChecklistConfig config, IReadOnlyDictionary<string, ItemState> states)
-        {
-            var enabled = ChecklistRules.IsGroupEnabled(config, states, Config);
-            var done = Config.Items.Count(i => ChecklistRules.StateOf(states, i.Id) != ItemState.Empty);
-            _counter.Text = $"{done} из {Config.Items.Count}";
-            _titleText.Opacity = enabled ? 1.0 : 0.45;
-            _counter.Opacity = enabled ? 1.0 : 0.45;
-            if (_allOk is not null)
-            {
-                _allOk.IsEnabled = enabled && done < Config.Items.Count;
-                _allOk.ToolTip = enabled
-                    ? "Отметить «✓ Исправно» все непомеченные пункты группы"
-                    : "Сначала заполните «Диагностику устройства»";
             }
         }
     }
