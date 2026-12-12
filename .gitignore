@@ -8,3 +8,6 @@ build/
 *.user
 *.suo
 build-*/
+
+# Avalonia build artifacts
+**/AvaloniaUI/
