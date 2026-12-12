@@ -7,4 +7,7 @@
     <RootNamespace>ServisLegko.V3.Core</RootNamespace>
     <AssemblyName>ServisLegko.V3.Core</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src-core\ServisLegko.Core\ServisLegko.Core.csproj" />
+  </ItemGroup>
 </Project>
