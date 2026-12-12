@@ -105,13 +105,20 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         _deliverFactory = deliverFactory;
         _saved = onSaved;
 
-        Ui.Prepare(this, "Приёмка устройства · Заявка " + orderId, 980, 780, 900, 700);
+        // Компактное окно по мобильному прототипу (2.48): узкая колонка, а не весь экран
+        Ui.Prepare(this, "Приёмка устройства · Заявка " + orderId, 660, 820, 600, 640);
         ResizeMode = ResizeMode.CanResize;
         // Окна чеклиста всегда светлые (ТЗ раздел 8) — независимо от темы программы
         Background = ChecklistUi.Bg;
         Foreground = ChecklistUi.TextBrush;
 
-        var root = new Grid { Margin = new Thickness(22, 16, 22, 14) };
+        // Узкая колонка по мобильному прототипу (2.48): не растягиваемся на весь экран
+        var root = new Grid
+        {
+            Margin = new Thickness(10, 14, 10, 12),
+            MaxWidth = 560,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // заголовок + «…»
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // шапка устройства
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // индикатор этапов
@@ -140,33 +147,66 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
     private void BuildTitleRow(Grid root)
     {
-        var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // Шапка по мобильному прототипу (2.48): тёмная карточка — сервис, заголовок,
+        // короткий номер заявки и версия. Справка по клавишам живёт внизу карточки этапа
+        var header = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x17, 0x25, 0x36)),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(16, 12, 16, 12),
+            SnapsToDevicePixels = true
+        };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Child = grid;
+
+        Brush OnDark(byte alpha) => new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock
         {
-            Text = "Приёмка устройства",
-            FontSize = 20,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = ChecklistUi.TextBrush
+            Text = "СЕРВИС ЛЕГКО · ЧЕКЛИСТ",
+            FontSize = 10,
+            FontWeight = FontWeights.Bold,
+            Foreground = OnDark(184)
         });
-        stack.Children.Add(ChecklistUi.MutedText(
-            "Заявка " + _orderId + " · черновик сохраняется автоматически · клавиши: " +
-            "1 — исправно, 2 — дефект, 3 — не проверено, C — комментарий, Enter — далее, " +
-            "Backspace — назад, Esc — отменить автопереход, Ctrl+Enter — сохранить", 12));
-        row.Children.Add(stack);
+        stack.Children.Add(new TextBlock
+        {
+            Text = "Приёмка устройства",
+            FontSize = 18,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 4, 0, 2)
+        });
+        // Полный id заявки — длинный GUID, в шапке показываем короткий
+        var shortId = _orderId.Length > 8 ? _orderId[..8] : _orderId;
+        stack.Children.Add(new TextBlock
+        {
+            Text = "Заявка № " + shortId + (_modelFromJob.Length > 0 ? " · " + _modelFromJob : ""),
+            FontSize = 12,
+            Foreground = OnDark(204)
+        });
+        grid.Children.Add(stack);
 
+        var right = new StackPanel { Orientation = Orientation.Horizontal };
+        right.Children.Add(new TextBlock
+        {
+            Text = "v" + SecurityService.AppVersion,
+            FontSize = 11,
+            Foreground = OnDark(204),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        });
         var more = new Button
         {
             Content = new TextBlock { Text = "…", FontSize = 18, FontWeight = FontWeights.Bold },
             MinWidth = 40,
             MinHeight = 32,
             Padding = new Thickness(8, 0, 8, 0),
-            Background = ChecklistUi.FieldBg,
-            Foreground = ChecklistUi.MutedBrush,
+            Background = OnDark(30),
+            Foreground = Brushes.White,
             ToolTip = "Дополнительные действия",
-            VerticalAlignment = VerticalAlignment.Top
+            VerticalAlignment = VerticalAlignment.Center
         };
         more.Click += (_, _) =>
         {
@@ -178,45 +218,52 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             menu.IsOpen = true;
         };
-        Grid.SetColumn(more, 1);
-        row.Children.Add(more);
-        root.Children.Add(row);
+        right.Children.Add(more);
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(right);
+        root.Children.Add(header);
     }
 
     // ---------- Шапка устройства (ТЗ раздел 5) ----------
 
     private void BuildDeviceCard(Grid root)
     {
+        // Компактная сетка 2×2 по мобильному прототипу (2.48): модель + код разблокировки,
+        // АКБ + SIM-лоток; IMEI — мелкой строкой, графический ключ — во всю ширину
         var card = new Border
         {
             Background = ChecklistUi.CardBg,
             BorderBrush = ChecklistUi.CardEdge,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(16, 10, 16, 10),
-            Margin = new Thickness(0, 10, 0, 10),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 8, 14, 10),
+            Margin = new Thickness(0, 10, 0, 8),
             SnapsToDevicePixels = true
         };
         var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // модель
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // модель + пароль
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // АКБ + SIM
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // IMEI
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // пароль / графический ключ
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // АКБ / признаки влаги
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // SIM-лоток
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // графический ключ
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         card.Child = grid;
 
         // Модель: из заявки текстом (цвет и память пишет менеджер в поле «Устройство»
         // заявки — мастер их не вводит); если пусто — ввод вручную (ТЗ раздел 5)
         if (_modelFromJob.Length > 0)
         {
-            grid.Children.Add(new TextBlock
+            var modelPanel = new StackPanel { Margin = new Thickness(0, 4, 10, 2) };
+            modelPanel.Children.Add(ChecklistUi.MutedText("Модель устройства", 11));
+            modelPanel.Children.Add(new TextBlock
             {
                 Text = _modelFromJob,
-                FontSize = 17,
+                FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = ChecklistUi.TextBrush,
-                Margin = new Thickness(0, 0, 0, 2)
+                TextWrapping = TextWrapping.Wrap
             });
+            grid.Children.Add(modelPanel);
         }
         else
         {
@@ -225,42 +272,23 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             grid.Children.Add(Labeled("Модель", ChecklistUi.WithPlaceholder(_modelBox, "например, iPhone 14 Pro")));
         }
 
-        if (_imeiFromJob.Length > 0)
+        // Код разблокировки — крупно (прототип раздел 9); графический ключ — отдельной строкой
+        var isPattern = PatternLockCode.TryParse(_passwordFromJob, out _);
+        if (_passwordFromJob.Length > 0 && !isPattern)
         {
-            var imeiText = new TextBlock
+            var passPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
+            passPanel.Children.Add(ChecklistUi.MutedText("Код разблокировки", 11));
+            passPanel.Children.Add(new TextBlock
             {
-                Text = _imeiFromJob,
-                FontSize = 13,
-                Foreground = ChecklistUi.TextBrush,
-                MinHeight = 34,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap
-            };
-            var p = Labeled("IMEI / серийный номер", imeiText);
-            Grid.SetRow(p, 1);
-            grid.Children.Add(p);
-        }
-        else
-        {
-            _imeiBox = ChecklistUi.Field();
-            _imeiBox.TextChanged += (_, _) => SaveDraft();
-            var p = Labeled("IMEI / серийный номер", _imeiBox);
-            Grid.SetRow(p, 1);
-            grid.Children.Add(p);
+                Text = _passwordFromJob,
+                FontSize = 20,
+                FontWeight = FontWeights.Bold,
+                Foreground = ChecklistUi.TextBrush
+            });
+            Grid.SetColumn(passPanel, 1);
+            grid.Children.Add(passPanel);
         }
 
-        // Пароль / графический ключ из заявки — крупно, чтобы мастер сразу
-        // разблокировал устройство и проверил все узлы (2.47)
-        if (_passwordFromJob.Length > 0)
-        {
-            var passwordBlock = BuildPasswordBlock();
-            Grid.SetRow(passwordBlock, 2);
-            grid.Children.Add(passwordBlock);
-        }
-
-        var row3 = new Grid();
-        row3.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row3.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
         _batteryBox = ChecklistUi.Field();
         _batteryBox.MaxLength = 3;
         _batteryBox.ToolTip = "Целое число от 1 до 100. Пусто — если измерить нельзя.";
@@ -269,21 +297,9 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             UpdateStageUi();
             SaveDraft();
         };
-        row3.Children.Add(Labeled("Ёмкость АКБ, %", _batteryBox));
-        // На приёмке — только внешние признаки влаги (потёки, окислы в разъёмах);
-        // статус датчиков выбирается в проверке после ремонта (2.47)
-        var signsPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
-        signsPanel.Children.Add(ChecklistUi.MutedText("Внешние признаки попадания влаги", 11));
-        var signsButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
-        _signsYes = SignsButton("Есть", LiquidIndicatorNames.Signs);
-        _signsNo = SignsButton("Нет", LiquidIndicatorNames.NoSigns);
-        signsButtons.Children.Add(_signsYes);
-        signsButtons.Children.Add(_signsNo);
-        signsPanel.Children.Add(signsButtons);
-        Grid.SetColumn(signsPanel, 1);
-        row3.Children.Add(signsPanel);
-        Grid.SetRow(row3, 3);
-        grid.Children.Add(row3);
+        var batteryPanel = Labeled("Уровень АКБ, %", _batteryBox);
+        Grid.SetRow(batteryPanel, 1);
+        grid.Children.Add(batteryPanel);
 
         // SIM-лоток вместо свободной «Комплектности»: что проверяем на приёмке —
         // есть ли физический лоток (модели для США — только eSIM, лотка нет)
@@ -295,12 +311,74 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         simButtons.Children.Add(_simPresent);
         simButtons.Children.Add(_simAbsent);
         simPanel.Children.Add(simButtons);
-        var simLabeled = simPanel;
-        Grid.SetRow(simLabeled, 4);
-        grid.Children.Add(simLabeled);
+        Grid.SetRow(simPanel, 1);
+        Grid.SetColumn(simPanel, 1);
+        grid.Children.Add(simPanel);
 
-        Grid.SetRow(card, 1);
-        root.Children.Add(card);
+        // IMEI: из заявки — мелкой строкой; иначе поле во всю ширину
+        if (_imeiFromJob.Length > 0)
+        {
+            var imei = ChecklistUi.MutedText("IMEI / серийный номер: " + _imeiFromJob, 11);
+            imei.Margin = new Thickness(0, 4, 0, 0);
+            Grid.SetRow(imei, 2);
+            Grid.SetColumnSpan(imei, 2);
+            grid.Children.Add(imei);
+        }
+        else
+        {
+            _imeiBox = ChecklistUi.Field();
+            _imeiBox.TextChanged += (_, _) => SaveDraft();
+            var p = Labeled("IMEI / серийный номер", _imeiBox);
+            Grid.SetRow(p, 2);
+            Grid.SetColumnSpan(p, 2);
+            grid.Children.Add(p);
+        }
+
+        if (isPattern)
+        {
+            var patternBlock = BuildPasswordBlock();
+            Grid.SetRow(patternBlock, 3);
+            Grid.SetColumnSpan(patternBlock, 2);
+            grid.Children.Add(patternBlock);
+        }
+
+        // Внешние признаки влаги — компактная строка под карточкой (прототип раздел 8)
+        var moisture = new Border
+        {
+            Background = ChecklistUi.CardBg,
+            BorderBrush = ChecklistUi.CardEdge,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 6, 14, 6),
+            Margin = new Thickness(0, 0, 0, 10),
+            SnapsToDevicePixels = true
+        };
+        var moistureGrid = new Grid();
+        moistureGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        moistureGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        moistureGrid.Children.Add(new TextBlock
+        {
+            Text = "Внешние признаки попадания влаги",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = ChecklistUi.TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap
+        });
+        var signsButtons = new StackPanel { Orientation = Orientation.Horizontal };
+        _signsYes = SignsButton("Есть", LiquidIndicatorNames.Signs);
+        _signsNo = SignsButton("Нет", LiquidIndicatorNames.NoSigns);
+        signsButtons.Children.Add(_signsYes);
+        signsButtons.Children.Add(_signsNo);
+        Grid.SetColumn(signsButtons, 1);
+        moistureGrid.Children.Add(signsButtons);
+        moisture.Child = moistureGrid;
+
+        var stack = new StackPanel();
+        stack.Children.Add(card);
+        stack.Children.Add(moisture);
+        Grid.SetRow(stack, 1);
+        root.Children.Add(stack);
         PaintSigns();
         PaintSim();
     }
@@ -418,7 +496,19 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
     private void BuildStepper(Grid root)
     {
-        var wrap = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        // Индикатор этапов — белая карточка, как в прототипе (2.48)
+        var card = new Border
+        {
+            Background = ChecklistUi.CardBg,
+            BorderBrush = ChecklistUi.CardEdge,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 10, 14, 10),
+            Margin = new Thickness(0, 0, 0, 10),
+            SnapsToDevicePixels = true
+        };
+        var wrap = new StackPanel();
+        card.Child = wrap;
         var uniform = new UniformGrid { Rows = 1, Height = 5, Margin = new Thickness(0, 2, 0, 6) };
         foreach (var _ in _config.Groups)
         {
@@ -454,8 +544,8 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         meta.Children.Add(_overallText);
         wrap.Children.Add(meta);
 
-        Grid.SetRow(wrap, 2);
-        root.Children.Add(wrap);
+        Grid.SetRow(card, 2);
+        root.Children.Add(card);
     }
 
     // ---------- Панель этапа: заголовок, пункты, подсказка по клавишам ----------
@@ -698,17 +788,20 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         Grid.SetRow(_photoHint, 4);
         root.Children.Add(_photoHint);
 
+        // Подвал в два ряда (2.48, узкая колонка): сверху фото/позже/статус, снизу навигация
         var footer = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // QR
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // заполнить позже
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // статус
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // назад
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // далее / сохранить
+        footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var topRow = new Grid();
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // QR
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // заполнить позже
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // статус
 
         var photo = new Button
         {
-            MinHeight = 42,
-            Padding = new Thickness(14, 4, 14, 4),
+            MinHeight = 40,
+            Padding = new Thickness(12, 4, 12, 4),
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             Background = ChecklistUi.CardBg,
@@ -736,22 +829,22 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         photoContent.Children.Add(_photoCount);
         photo.Content = photoContent;
         photo.Click += (_, _) => OpenPhotoUpload();
-        footer.Children.Add(photo);
+        topRow.Children.Add(photo);
 
         var later = new Button
         {
             Content = "Заполнить позже",
-            MinHeight = 42,
-            Padding = new Thickness(12, 4, 12, 4),
+            MinHeight = 40,
+            Padding = new Thickness(10, 4, 10, 4),
             FontSize = 13,
             Background = Brushes.Transparent,
             Foreground = ChecklistUi.MutedBrush,
-            Margin = new Thickness(4, 0, 0, 0),
+            Margin = new Thickness(2, 0, 0, 0),
             ToolTip = "Черновик сохранится. В карточке заявки останется метка «Чеклист приёмки не заполнен»."
         };
         later.Click += (_, _) => Close();
         Grid.SetColumn(later, 1);
-        footer.Children.Add(later);
+        topRow.Children.Add(later);
 
         _statusText = new TextBlock
         {
@@ -760,10 +853,16 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(8, 0, 12, 0)
+            Margin = new Thickness(8, 0, 2, 0)
         };
         Grid.SetColumn(_statusText, 2);
-        footer.Children.Add(_statusText);
+        topRow.Children.Add(_statusText);
+        footer.Children.Add(topRow);
+
+        var navRow = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        navRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        navRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // назад
+        navRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // далее / сохранить
 
         _backButton = new Button
         {
@@ -779,8 +878,8 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             ToolTip = "Вернуться на предыдущий этап (Backspace) — отметки не теряются"
         };
         _backButton.Click += (_, _) => GoBack();
-        Grid.SetColumn(_backButton, 3);
-        footer.Children.Add(_backButton);
+        Grid.SetColumn(_backButton, 1);
+        navRow.Children.Add(_backButton);
 
         _nextButton = new Button
         {
@@ -793,8 +892,11 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             Margin = new Thickness(6, 0, 0, 0)
         };
         _nextButton.Click += (_, _) => GoNext();
-        Grid.SetColumn(_nextButton, 4);
-        footer.Children.Add(_nextButton);
+        Grid.SetColumn(_nextButton, 2);
+        navRow.Children.Add(_nextButton);
+
+        Grid.SetRow(navRow, 1);
+        footer.Children.Add(navRow);
 
         Grid.SetRow(footer, 5);
         root.Children.Add(footer);
