@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using ServisLegko.V3.Core.Application;
 using ServisLegko.V3.Core.Domain;
 using ServisLegko.V3.Core.Network;
+using ServisLegko.V3.Core.Security;
 
 namespace ServisLegko.V3.App;
 
@@ -14,6 +15,7 @@ public partial class MainWindow : Window
     private bool _managerRole;
     private readonly LegacyRequestRepository _requests = new();
     private readonly NetworkProfileStore _networkProfileStore = new();
+    private readonly PlatformCredentialStore _credentialStore = new();
     private readonly NetworkProfile _networkProfile;
     private readonly MasterConnectionClient _masterClient = new();
     private readonly MasterConnectionServer _masterServer;
@@ -32,7 +34,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _dark = Application.Current?.RequestedThemeVariant == ThemeVariant.Dark;
         _networkProfile = _networkProfileStore.Load();
-        _masterServer = new MasterConnectionServer(_requests.LoadMasterRequests);
+        _masterServer = new MasterConnectionServer(_requests.LoadMasterRequests, _credentialStore);
         _deliveryPump = new ChecklistDeliveryPump(_checklistQueue, _masterServer.SendToPeerAsync);
         this.FindControl<TextBox>("MasterAddressBox")!.Text = _networkProfile.MasterAddress;
         _masterClient.MessageReceived += OnMasterMessage;
@@ -140,18 +142,18 @@ public partial class MainWindow : Window
         SetConnectionStatus($"Подключаемся к {address}…", false);
         try
         {
-            byte[]? savedSecret = null;
-            if (!string.IsNullOrWhiteSpace(_networkProfile.PairSecret))
-            {
-                try { savedSecret = Convert.FromBase64String(_networkProfile.PairSecret); }
-                catch { _networkProfile.PairSecret = ""; }
-            }
+            var savedSecret = _credentialStore.Read(MasterSecretKey(_networkProfile.ClientId));
             var secret = await _masterClient.ConnectAsync(address, _networkProfile.ClientId,
                 Environment.UserName, Environment.MachineName, savedSecret, RequestPairingCodeAsync);
-            _networkProfile.PairSecret = Convert.ToBase64String(secret);
-            _networkProfileStore.Save(_networkProfile);
+            var secretStored = true;
+            try { _credentialStore.Write(MasterSecretKey(_networkProfile.ClientId), secret); }
+            catch (Exception credentialError)
+            {
+                secretStored = false;
+                SetConnectionStatus("Подключено; ключ не сохранён в системном хранилище: " + credentialError.Message, false);
+            }
             button.Content = "Отключиться";
-            SetConnectionStatus("Подключено · синхронизируем заявки", true);
+            if (secretStored) SetConnectionStatus("Подключено · синхронизируем заявки", true);
         }
         catch (OperationCanceledException)
         {
@@ -249,6 +251,7 @@ public partial class MainWindow : Window
             : request.CustomerDescription.Trim();
 
     private static string EmptyAsDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+    private static string MasterSecretKey(string clientId) => "ServisLegko.3.0.Master." + clientId;
     private static string ShortId(string id) => id.Length > 8 ? id[..8] : id;
     private static string StatusTitle(ServisLegko.V3.Core.Domain.RequestStatus status) => status switch
     {

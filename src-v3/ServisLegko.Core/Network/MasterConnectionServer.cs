@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using ServisLegko.V3.Core.Domain;
+using ServisLegko.V3.Core.Security;
 
 namespace ServisLegko.V3.Core.Network;
 
@@ -11,6 +12,7 @@ public sealed class MasterConnectionServer : IAsyncDisposable
 {
     public const int DefaultPort = MasterConnectionClient.DefaultPort;
     private readonly Func<IReadOnlyList<ServiceRequest>> _getRequests;
+    private readonly PlatformCredentialStore _credentialStore;
     private readonly object _gate = new();
     private readonly Dictionary<string, byte[]> _trustedPeers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PortablePeerConnection> _peers = new(StringComparer.Ordinal);
@@ -34,8 +36,12 @@ public sealed class MasterConnectionServer : IAsyncDisposable
         get { lock (_gate) return _pairCode is not null && DateTimeOffset.UtcNow < _pairExpiresAt ? _pairCode : null; }
     }
 
-    public MasterConnectionServer(Func<IReadOnlyList<ServiceRequest>> getRequests) =>
+    public MasterConnectionServer(Func<IReadOnlyList<ServiceRequest>> getRequests,
+        PlatformCredentialStore? credentialStore = null)
+    {
         _getRequests = getRequests ?? throw new ArgumentNullException(nameof(getRequests));
+        _credentialStore = credentialStore ?? new PlatformCredentialStore();
+    }
 
     public string BeginPairing()
     {
@@ -103,14 +109,22 @@ public sealed class MasterConnectionServer : IAsyncDisposable
 
     private async Task HandleMessageAsync(PortablePeerConnection connection, WireMessage message)
     {
-        string? peerId;
-        lock (_gate) _authorizedConnections.TryGetValue(connection, out peerId);
-        if (peerId is null)
+        try
         {
-            await HandleAuthenticationAsync(connection, message).ConfigureAwait(false);
-            return;
+            string? peerId;
+            lock (_gate) _authorizedConnections.TryGetValue(connection, out peerId);
+            if (peerId is null)
+            {
+                await HandleAuthenticationAsync(connection, message).ConfigureAwait(false);
+                return;
+            }
+            try { AuthorizedMessageReceived?.Invoke(peerId, message); } catch { }
         }
-        try { AuthorizedMessageReceived?.Invoke(peerId, message); } catch { }
+        catch (Exception exception)
+        {
+            NotifySecurity("Ошибка обработки сетевого сообщения: " + exception.Message);
+            connection.Disconnect();
+        }
     }
 
     private async Task HandleAuthenticationAsync(PortablePeerConnection connection, WireMessage message)
@@ -124,6 +138,7 @@ public sealed class MasterConnectionServer : IAsyncDisposable
 
         byte[]? secret;
         lock (_gate) _trustedPeers.TryGetValue(message.ClientId, out secret);
+        secret ??= _credentialStore.Read(PeerSecretKey(message.ClientId));
         if (secret is null)
         {
             if (message.Type == "hello")
@@ -171,7 +186,6 @@ public sealed class MasterConnectionServer : IAsyncDisposable
                     _pairCode = null;
                     _pairFailures = 0;
                     reason = "";
-                    _trustedPeers[message.ClientId] = candidate;
                 }
                 else
                 {
@@ -186,6 +200,14 @@ public sealed class MasterConnectionServer : IAsyncDisposable
             await FailAsync(connection, reason).ConfigureAwait(false);
             return;
         }
+        try { _credentialStore.Write(PeerSecretKey(message.ClientId), secret); }
+        catch (Exception exception)
+        {
+            NotifySecurity("Не удалось сохранить сопряжение в системном хранилище: " + exception.Message);
+            await FailAsync(connection, "credential_store_unavailable").ConfigureAwait(false);
+            return;
+        }
+        lock (_gate) _trustedPeers[message.ClientId] = (byte[])secret.Clone();
         Authorize(connection, message.ClientId, secret);
         await connection.SendAsync(new WireMessage
         {
@@ -246,6 +268,8 @@ public sealed class MasterConnectionServer : IAsyncDisposable
         var right = Encoding.UTF8.GetBytes(expected ?? "");
         return left.Length == right.Length && CryptographicOperations.FixedTimeEquals(left, right);
     }
+
+    private static string PeerSecretKey(string peerId) => "ServisLegko.3.0.Peer." + peerId;
 
     private static async Task FailAsync(PortablePeerConnection connection, string reason)
     {

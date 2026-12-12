@@ -1,19 +1,15 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace ServisLegko.V3.Core.Network;
 
 public sealed class NetworkProfile
 {
-    [JsonIgnore]
     public string ClientId { get; set; } = Guid.NewGuid().ToString("N");
     public string MasterAddress { get; set; } = "";
-    [JsonIgnore]
-    public string PairSecret { get; set; } = "";
 }
 
-/// <summary>Persists only the master address; credentials stay in memory until OS credential stores are added.</summary>
+/// <summary>Persists the stable client ID and master address; pairing secrets live in the OS credential store.</summary>
 public sealed class NetworkProfileStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true, WriteIndented = true };

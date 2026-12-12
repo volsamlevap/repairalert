@@ -127,6 +127,7 @@ public sealed class MasterConnectionClient : IAsyncDisposable
     private void OnDisconnected()
     {
         _authorized = false;
+        _connection = null;
         _handshakeMessages?.Writer.TryComplete(new IOException("Мастер разорвал соединение."));
         try { Disconnected?.Invoke(); } catch { }
     }
