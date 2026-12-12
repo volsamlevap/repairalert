@@ -20,7 +20,8 @@ namespace RepairAlert;
 /// индикатор прогресса из 7 сегментов, активный пункт, клавиатура (1/2/3 — отметки,
 /// C — комментарий, Enter — далее, Backspace — назад, Esc — отменить автопереход,
 /// Ctrl+Enter — сохранить), автоматический переход через 2 секунды после заполнения
-/// этапа. Бизнес-логика (порядок диагностики, «Всё исправно», «Устройство не включается»,
+/// этапа БЕЗ дефектов; этап с дефектом ждёт комментарий бессрочно — Enter в поле
+/// комментария переносит к следующему пункту/этапу (2.48). Бизнес-логика (порядок диагностики, «Всё исправно», «Устройство не включается»,
 /// черновик, фото/видео, сохранение) — без изменений, правила — в ServisLegko.Core.
 /// </summary>
 internal sealed class ChecklistIntakeWindow : BaseWindow
@@ -818,6 +819,13 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
             _statusText.Text = "Этап заполнен. Переход дальше через 2 секунды — Esc отмена";
             return;
         }
+        // Этап заполнен, но есть дефект (2.48): ждём комментарий, автоперехода нет
+        if (complete && _step < LastStep &&
+            CurrentGroup.Items.Any(item => ChecklistRules.StateOf(_states, item.Id) == ItemState.Bad))
+        {
+            _statusText.Text = "Дефект отмечен — допишите комментарий и нажмите Enter в его поле, либо «Далее →»";
+            return;
+        }
         var missing = ChecklistRules.MissingItems(_config, _states).Count;
         var battery = Battery();
         if (battery == -1)
@@ -845,13 +853,17 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
     /// <summary>После заполнения всех пунктов этапа — таймер на 2 секунды, затем
     /// автоматический переход. Esc отменяет только ожидающий переход; если этап снова
-    /// стал незаполненным — таймер останавливается. Одновременно таймеров не бывает.</summary>
+    /// стал незаполненным — таймер останавливается. Одновременно таймеров не бывает.
+    /// Этап с отмеченным дефектом (2.48) дальше сам не переходит: ждём комментарий
+    /// бессрочно, Enter в поле комментария переносит к следующему пункту/этапу.</summary>
     private void ScheduleAuto()
     {
         StopAutoTimer();
         var complete = StageComplete();
         if (!complete) _autoCancelled = false;
-        if (complete && !_autoCancelled && _step < LastStep)
+        var hasBad = complete &&
+            CurrentGroup.Items.Any(item => ChecklistRules.StateOf(_states, item.Id) == ItemState.Bad);
+        if (complete && !hasBad && !_autoCancelled && _step < LastStep)
         {
             _autoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             _autoTimer.Tick += (_, _) =>
@@ -949,6 +961,29 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
         if (text.Trim().Length > 0) _comments[itemId] = text;
         else _comments.Remove(itemId);
         SaveDraft();
+    }
+
+    /// <summary>Enter в поле комментария (2.48): комментарий готов — переходим к следующему
+    /// незаполненному пункту этапа; если этап заполнен — к следующему этапу
+    /// (на последнем этапе это «Сохранить и начать ремонт»).</summary>
+    private void OnCommentConfirmed(ItemRow row)
+    {
+        StopAutoTimer();
+        if (StageComplete())
+        {
+            GoNext();
+            return;
+        }
+        var next = _rows.FindIndex(r => ChecklistRules.StateOf(_states, r.Config.Id) == ItemState.Empty);
+        if (next >= 0)
+        {
+            SetActiveRow(next);
+            _rows[next].Triplet.FocusOk();
+        }
+        else
+        {
+            row.Triplet.FocusOk();
+        }
     }
 
     private void ToggleComment(ItemRow row)
@@ -1299,9 +1334,16 @@ internal sealed class ChecklistIntakeWindow : BaseWindow
 
             _commentBox = ChecklistUi.Field();
             _commentBox.TextChanged += (_, _) => window.OnCommentChanged(config.Id, _commentBox.Text);
+            // Enter — комментарий готов: переход дальше (2.48);
             // Esc сворачивает поле комментария и возвращает фокус на кнопки пункта
             _commentBox.KeyDown += (_, e) =>
             {
+                if (e.Key == Key.Enter)
+                {
+                    window.OnCommentConfirmed(this);
+                    e.Handled = true;
+                    return;
+                }
                 if (e.Key != Key.Escape) return;
                 ShowComment(false);
                 Triplet.FocusOk();
