@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -27,8 +27,6 @@ public partial class ChecklistWindow : Window
     private readonly string? _accessCode;
     private bool _completed;
 
-    private T FindControl<T>(string name) where T : Control => this.FindControl<T>(name)!;
-
     public ChecklistWindow() : this("", "", "Мастер", null, null) { }
 
     public ChecklistWindow(string orderId, string deviceModel, string master, string? accessCode = null,
@@ -51,25 +49,25 @@ public partial class ChecklistWindow : Window
         _session = new IntakeChecklistSession(draft: draft);
         _accessCode = accessCode;
 
-        FindControl<TextBlock>("RequestCaption")!.Text = $"Заявка · {orderId} · {master}";
+        this.FindControl<TextBlock>("RequestCaption")!.Text = $"Заявка · {orderId} · {master}";
         ShowAccessCode(_accessCode);
         var device = _session.Device;
-        FindControl<TextBox>("ModelBox")!.Text = string.IsNullOrWhiteSpace(device.Model) ? deviceModel : device.Model;
-        FindControl<TextBox>("ColorBox")!.Text = device.Color;
-        FindControl<TextBox>("MemoryBox")!.Text = device.Memory;
-        FindControl<TextBox>("ImeiBox")!.Text = device.Imei;
-        FindControl<TextBox>("BatteryBox")!.Text = device.BatteryPercent?.ToString(CultureInfo.InvariantCulture) ?? "";
-        FindControl<TextBox>("AccessoriesBox")!.Text = device.Accessories;
+        this.FindControl<TextBox>("ModelBox")!.Text = string.IsNullOrWhiteSpace(device.Model) ? deviceModel : device.Model;
+        this.FindControl<TextBox>("ColorBox")!.Text = device.Color;
+        this.FindControl<TextBox>("MemoryBox")!.Text = device.Memory;
+        this.FindControl<TextBox>("ImeiBox")!.Text = device.Imei;
+        this.FindControl<TextBox>("BatteryBox")!.Text = device.BatteryPercent?.ToString(CultureInfo.InvariantCulture) ?? "";
+        this.FindControl<TextBox>("AccessoriesBox")!.Text = device.Accessories;
 
         foreach (var name in new[] { "ModelBox", "ColorBox", "MemoryBox", "ImeiBox", "BatteryBox", "AccessoriesBox" })
-            FindControl<TextBox>(name)!.IsReadOnly = _completed;
-        FindControl<Button>("DeviceDeadButton")!.IsEnabled = !_completed;
-        FindControl<Button>("SaveDraftButton")!.IsEnabled = !_completed;
+            this.FindControl<TextBox>(name)!.IsReadOnly = _completed;
+        this.FindControl<Button>("DeviceDeadButton")!.IsEnabled = !_completed;
+        this.FindControl<Button>("SaveDraftButton")!.IsEnabled = !_completed;
 
         foreach (var name in new[] { "ModelBox", "ColorBox", "MemoryBox", "ImeiBox", "BatteryBox", "AccessoriesBox" })
-            FindControl<TextBox>(name)!.TextChanged += OnDeviceFieldChanged;
+            this.FindControl<TextBox>(name)!.TextChanged += OnDeviceFieldChanged;
 
-        FindControl<Button>("CompleteButton")!.IsEnabled = false;
+        this.FindControl<Button>("CompleteButton")!.IsEnabled = false;
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         _saveTimer.Tick += (_, _) =>
         {
@@ -87,7 +85,7 @@ public partial class ChecklistWindow : Window
 
     private void RenderChecklist()
     {
-        var host = FindControl<StackPanel>("ChecklistHost")!;
+        var host = this.FindControl<StackPanel>("ChecklistHost")!;
         host.Children.Clear();
 
         foreach (var group in _session.Config.Groups)
@@ -289,19 +287,19 @@ public partial class ChecklistWindow : Window
                 ? null
                 : _deliveryQueue.Enqueue(_remotePeerId, result);
             _completed = true;
-            FindControl<Button>("SaveDraftButton")!.IsEnabled = false;
-            FindControl<Button>("CompleteButton")!.IsEnabled = false;
-            FindControl<Button>("DeviceDeadButton")!.IsEnabled = false;
+            this.FindControl<Button>("SaveDraftButton")!.IsEnabled = false;
+            this.FindControl<Button>("CompleteButton")!.IsEnabled = false;
+            this.FindControl<Button>("DeviceDeadButton")!.IsEnabled = false;
             foreach (var name in new[] { "ModelBox", "ColorBox", "MemoryBox", "ImeiBox", "BatteryBox", "AccessoriesBox" })
-                FindControl<TextBox>(name)!.IsReadOnly = true;
+                this.FindControl<TextBox>(name)!.IsReadOnly = true;
             RenderChecklist();
-            FindControl<TextBlock>("SaveState")!.Text = delivery is null
+            this.FindControl<TextBlock>("SaveState")!.Text = delivery is null
                 ? "Приёмка сохранена на этом компьютере. В снимке заявки нет ID менеджера для доставки."
                 : $"Сохранено локально и поставлено в очередь менеджеру · ID сообщения {delivery.MessageId[..8]}. Сетевой отправитель подключается следующим этапом.";
         }
         catch (Exception exception)
         {
-            FindControl<TextBlock>("SaveState")!.Text = $"Не удалось сохранить: {exception.Message}";
+            this.FindControl<TextBlock>("SaveState")!.Text = $"Не удалось сохранить: {exception.Message}";
         }
     }
 
@@ -318,20 +316,20 @@ public partial class ChecklistWindow : Window
         try
         {
             _draftStore.Save(_session.CreateDraftResult(_orderId, _master, device, DateTimeOffset.UtcNow));
-            FindControl<TextBlock>("SaveState")!.Text = _batteryInputValid
+            this.FindControl<TextBlock>("SaveState")!.Text = _batteryInputValid
                 ? $"Черновик сохранён · {DateTime.Now:HH:mm:ss}"
                 : "Черновик сохранён · проверьте процент аккумулятора";
         }
         catch (Exception exception)
         {
-            FindControl<TextBlock>("SaveState")!.Text = $"Не удалось сохранить черновик: {exception.Message}";
+            this.FindControl<TextBlock>("SaveState")!.Text = $"Не удалось сохранить черновик: {exception.Message}";
         }
         UpdateCompletionState();
     }
 
     private ChecklistDevice ReadDevice()
     {
-        var batteryText = FindControl<TextBox>("BatteryBox")!.Text?.Trim();
+        var batteryText = this.FindControl<TextBox>("BatteryBox")!.Text?.Trim();
         int? battery = null;
         _batteryInputValid = true;
         if (!string.IsNullOrEmpty(batteryText))
@@ -342,44 +340,44 @@ public partial class ChecklistWindow : Window
         }
         return new ChecklistDevice
         {
-            Model = FindControl<TextBox>("ModelBox")!.Text?.Trim() ?? "",
-            Color = FindControl<TextBox>("ColorBox")!.Text?.Trim() ?? "",
-            Memory = FindControl<TextBox>("MemoryBox")!.Text?.Trim() ?? "",
-            Imei = FindControl<TextBox>("ImeiBox")!.Text?.Trim() ?? "",
+            Model = this.FindControl<TextBox>("ModelBox")!.Text?.Trim() ?? "",
+            Color = this.FindControl<TextBox>("ColorBox")!.Text?.Trim() ?? "",
+            Memory = this.FindControl<TextBox>("MemoryBox")!.Text?.Trim() ?? "",
+            Imei = this.FindControl<TextBox>("ImeiBox")!.Text?.Trim() ?? "",
             BatteryPercent = battery,
-            Accessories = FindControl<TextBox>("AccessoriesBox")!.Text?.Trim() ?? ""
+            Accessories = this.FindControl<TextBox>("AccessoriesBox")!.Text?.Trim() ?? ""
         };
     }
 
     private void UpdateCompletionState()
     {
         var device = ReadDevice();
-        FindControl<Button>("CompleteButton")!.IsEnabled = _batteryInputValid && _session.CanSave(device);
+        this.FindControl<Button>("CompleteButton")!.IsEnabled = _batteryInputValid && _session.CanSave(device);
         if (!_batteryInputValid)
-            FindControl<TextBlock>("SaveState")!.Text = "АКБ: укажите целое число от 1 до 100 или оставьте поле пустым.";
+            this.FindControl<TextBlock>("SaveState")!.Text = "АКБ: укажите целое число от 1 до 100 или оставьте поле пустым.";
     }
 
     private void ShowAccessCode(string? value)
     {
-        var panel = FindControl<Border>("AccessCodePanel")!;
+        var panel = this.FindControl<Border>("AccessCodePanel")!;
         panel.IsVisible = !string.IsNullOrWhiteSpace(value);
         if (!panel.IsVisible) return;
 
         if (PatternLockCode.TryParse(value, out var dots))
         {
-            FindControl<TextBlock>("AccessCodeValue")!.Text = "Графический ключ Android";
+            this.FindControl<TextBlock>("AccessCodeValue")!.Text = "Графический ключ Android";
             DrawPattern(dots);
         }
         else
         {
-            FindControl<TextBlock>("AccessCodeValue")!.Text = value;
-            FindControl<Canvas>("PatternCanvas")!.IsVisible = false;
+            this.FindControl<TextBlock>("AccessCodeValue")!.Text = value;
+            this.FindControl<Canvas>("PatternCanvas")!.IsVisible = false;
         }
     }
 
     private void DrawPattern(IReadOnlyList<int> dots)
     {
-        var canvas = FindControl<Canvas>("PatternCanvas")!;
+        var canvas = this.FindControl<Canvas>("PatternCanvas")!;
         canvas.Children.Clear();
         canvas.IsVisible = true;
         var centers = new[] { 24d, 66d, 108d };

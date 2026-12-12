@@ -26,20 +26,22 @@
         <Border DockPanel.Dock="Bottom" Margin="12" Padding="12" CornerRadius="10" Background="{DynamicResource AppSubtle}">
           <StackPanel Spacing="4">
             <TextBlock Text="Связь" FontSize="11" Foreground="{DynamicResource AppMuted}" />
-            <TextBlock Text="Сервер не подключён" FontSize="12" />
+            <TextBlock Name="ConnectionStatusText" Text="Сервер не подключён" FontSize="12" />
           </StackPanel>
         </Border>
       </DockPanel>
     </Border>
 
     <Border Grid.Column="1" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="0,0,0,1" Padding="22,0">
-      <Grid ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" VerticalAlignment="Center" ColumnSpacing="8">
         <StackPanel Spacing="2">
           <TextBlock Text="Рабочее место" FontSize="16" FontWeight="SemiBold" />
           <TextBlock Text="Очередь заявок и диагностика" FontSize="11" Foreground="{DynamicResource AppMuted}" />
         </StackPanel>
         <Button Grid.Column="1" Name="ThemeButton" Content="Тёмная тема" Click="OnThemeToggle" Margin="0,0,10,0" />
         <Button Grid.Column="2" Name="RoleButton" Content="Роль · мастер" Click="OnRoleToggle" />
+        <TextBox Grid.Column="3" Name="MasterAddressBox" Width="240" Watermark="IP или Tailscale / MagicDNS" IsVisible="False" VerticalAlignment="Center" />
+        <Button Grid.Column="4" Name="ConnectButton" Content="Подключить" Click="OnConnectMaster" IsVisible="False" />
       </Grid>
     </Border>
 
