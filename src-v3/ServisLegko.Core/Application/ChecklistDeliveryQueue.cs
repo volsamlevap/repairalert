@@ -95,6 +95,18 @@ public sealed class ChecklistDeliveryQueue
         }
     }
 
+    public bool RecordFailure(string messageId, string error)
+    {
+        lock (_gate)
+        {
+            var item = _pending.FirstOrDefault(entry => entry.MessageId == messageId);
+            if (item is null) return false;
+            item.LastError = error;
+            Persist();
+            return true;
+        }
+    }
+
     public bool Acknowledge(string messageId)
     {
         lock (_gate)
