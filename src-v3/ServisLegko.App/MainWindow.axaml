@@ -19,7 +19,7 @@
         </StackPanel>
         <StackPanel Margin="12,0" Spacing="5">
           <Button Classes="nav-active" Content="Заявки" HorizontalContentAlignment="Left" />
-          <Button Classes="nav" Content="Диагностика iPhone" HorizontalContentAlignment="Left" />
+          <Button Classes="nav" Name="DiagnosticsButton" Content="Диагностика iPhone" HorizontalContentAlignment="Left" Click="OnOpenDiagnostics" />
           <Button Classes="nav" Content="Trade‑In" HorizontalContentAlignment="Left" />
           <Button Classes="nav" Content="Запчасти" HorizontalContentAlignment="Left" />
         </StackPanel>

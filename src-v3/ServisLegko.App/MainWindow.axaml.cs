@@ -74,6 +74,9 @@ public partial class MainWindow : Window
             request.AccessCode, request.RemotePeerId, _checklistQueue).Show(this);
     }
 
+    private void OnOpenDiagnostics(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        new DiagnosticsWindow().Show(this);
+
     private async void OnRoleToggle(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _managerRole = !_managerRole;
