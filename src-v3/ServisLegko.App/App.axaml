@@ -4,6 +4,15 @@
              RequestedThemeVariant="Light">
   <Application.Styles>
     <FluentTheme />
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource AppMuted}" />
+    </Style>
+    <Style Selector="Border.checklist-card">
+      <Setter Property="BorderBrush" Value="{DynamicResource AppLine}" />
+    </Style>
+    <Style Selector="Border.checklist-row">
+      <Setter Property="BorderBrush" Value="{DynamicResource AppLine}" />
+    </Style>
   </Application.Styles>
   <Application.Resources>
     <ResourceDictionary>

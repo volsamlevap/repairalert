@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ServisLegko.V3.App.ChecklistWindow"
+        Title="Приёмка устройства · Сервис Легко 3.0"
+        Width="1120" Height="820" MinWidth="900" MinHeight="620"
+        Background="{DynamicResource AppBackground}"
+        Foreground="{DynamicResource AppText}">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="24" RowSpacing="14">
+    <StackPanel Spacing="4">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Приёмка устройства" FontSize="25" FontWeight="SemiBold" />
+          <TextBlock Name="RequestCaption" Foreground="{DynamicResource AppMuted}" />
+        </StackPanel>
+        <Button Grid.Column="1" Name="DeviceDeadButton" Content="Устройство не включается" Click="OnDeviceDead" VerticalAlignment="Center" />
+      </Grid>
+      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="2*,*,*,*" ColumnSpacing="10" RowSpacing="8" Margin="0,12,0,0">
+        <TextBox Name="ModelBox" Watermark="Модель устройства" />
+        <TextBox Grid.Column="1" Name="ColorBox" Watermark="Цвет" />
+        <TextBox Grid.Column="2" Name="MemoryBox" Watermark="Память" />
+        <TextBox Grid.Column="3" Name="BatteryBox" Watermark="АКБ %" />
+        <TextBox Grid.Row="1" Grid.ColumnSpan="2" Name="ImeiBox" Watermark="IMEI / серийный номер" />
+        <TextBox Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Name="AccessoriesBox" Watermark="Комплектность" />
+      </Grid>
+    </StackPanel>
+
+    <Border Grid.Row="1" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="1" CornerRadius="12" Padding="14">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Name="ChecklistHost" Spacing="10" />
+      </ScrollViewer>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <TextBlock Name="SaveState" VerticalAlignment="Center" Foreground="{DynamicResource AppMuted}" />
+      <Button Grid.Column="1" Content="Сохранить черновик" Click="OnSaveDraft" />
+      <Button Grid.Column="2" Name="CompleteButton" Content="Сохранить приёмку" Click="OnComplete" />
+    </Grid>
+  </Grid>
+</Window>

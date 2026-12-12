@@ -22,4 +22,9 @@ public partial class MainWindow : Window
         if (this.FindControl<Button>("ThemeButton") is { } button)
             button.Content = _dark ? "Светлая тема" : "Тёмная тема";
     }
+
+    private void OnOpenChecklist(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        new ChecklistWindow("demo-16-pro", "iPhone 16 Pro", "Паша").Show(this);
+    }
 }

@@ -13,17 +13,40 @@ public sealed class IntakeChecklistSession
     private readonly Dictionary<string, string> _comments = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _failedParts = new(StringComparer.Ordinal);
 
-    public IntakeChecklistSession(ChecklistConfig? config = null) =>
+    private ChecklistDevice _device = new();
+
+    public IntakeChecklistSession(ChecklistConfig? config = null, ChecklistResult? draft = null)
+    {
         _config = config ?? ChecklistConfigStore.CreateDefault();
+        if (draft is null) return;
+
+        _device = draft.Device ?? new ChecklistDevice();
+        foreach (var item in draft.Items)
+        {
+            if (_config.FindItem(item.Id) is null) continue;
+            _states[item.Id] = item.StateValue();
+            if (!string.IsNullOrWhiteSpace(item.Comment)) _comments[item.Id] = item.Comment;
+            if (item.FailedParts is { Count: > 0 }) _failedParts[item.Id] = new List<string>(item.FailedParts);
+        }
+    }
 
     public ChecklistConfig Config => _config;
     public IReadOnlyDictionary<string, ItemState> States => _states;
     public ItemState GetState(string itemId) => ChecklistRules.StateOf(_states, itemId);
+    public string? GetComment(string itemId) => _comments.GetValueOrDefault(itemId);
+    public IReadOnlyList<string> GetFailedParts(string itemId) =>
+        _failedParts.TryGetValue(itemId, out var parts) ? parts : Array.Empty<string>();
 
     public bool IsEnabled(string itemId)
     {
         var item = _config.FindItem(itemId);
         return item is not null && ChecklistRules.IsItemEnabled(_config, _states, item);
+    }
+
+    public bool IsGroupEnabled(string groupId)
+    {
+        var group = _config.Groups.FirstOrDefault(candidate => candidate.Id == groupId);
+        return group is not null && ChecklistRules.IsGroupEnabled(_config, _states, group);
     }
 
     public bool SetState(string itemId, ItemState state)
@@ -38,7 +61,8 @@ public sealed class IntakeChecklistSession
     public bool ApplyAllOk(string groupId)
     {
         var group = _config.Groups.FirstOrDefault(candidate => candidate.Id == groupId);
-        return group is not null && ChecklistRules.ApplyAllOk(group, _states);
+        return group is not null && ChecklistRules.IsGroupEnabled(_config, _states, group) &&
+               ChecklistRules.ApplyAllOk(group, _states);
     }
 
     public bool MarkDeviceDead()
@@ -55,6 +79,28 @@ public sealed class IntakeChecklistSession
         ChecklistRules.CanSaveIntake(_config, _states) &&
         ChecklistRules.IsBatteryValid(device.BatteryPercent);
 
+    public ChecklistDevice Device => _device;
+
+    public ChecklistResult CreateDraftResult(
+        string orderId,
+        string master,
+        ChecklistDevice device,
+        DateTimeOffset savedAt,
+        string? masterComment = null)
+    {
+        _device = device;
+        return new ChecklistResult
+        {
+            OrderId = orderId,
+            Phase = ChecklistPhaseNames.Intake,
+            Master = master,
+            Device = device,
+            SavedAt = savedAt,
+            MasterComment = masterComment,
+            Items = ChecklistRules.BuildItems(_config, _states, _comments, _failedParts)
+        };
+    }
+
     public ChecklistResult CreateResult(
         string orderId,
         string master,
@@ -64,6 +110,7 @@ public sealed class IntakeChecklistSession
     {
         if (!CanSave(device))
             throw new InvalidOperationException("Чек-лист заполнен не полностью или процент аккумулятора некорректен.");
+        _device = device;
         return new ChecklistResult
         {
             OrderId = orderId,
