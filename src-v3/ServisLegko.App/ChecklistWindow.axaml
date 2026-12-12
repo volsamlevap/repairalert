@@ -22,6 +22,15 @@
         <TextBox Grid.Row="1" Grid.ColumnSpan="2" Name="ImeiBox" Watermark="IMEI / серийный номер" />
         <TextBox Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Name="AccessoriesBox" Watermark="Комплектность" />
       </Grid>
+      <Border Name="AccessCodePanel" Background="{DynamicResource AppSubtle}" CornerRadius="10" Padding="14" Margin="0,10,0,0" IsVisible="False">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="Код / графический ключ" FontSize="12" Classes="muted" />
+            <TextBlock Name="AccessCodeValue" FontSize="24" FontWeight="Bold" />
+          </StackPanel>
+          <Canvas Grid.Column="1" Name="PatternCanvas" Width="132" Height="132" IsVisible="False" />
+        </Grid>
+      </Border>
     </StackPanel>
 
     <Border Grid.Row="1" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="1" CornerRadius="12" Padding="14">
@@ -32,7 +41,7 @@
 
     <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
       <TextBlock Name="SaveState" VerticalAlignment="Center" Foreground="{DynamicResource AppMuted}" />
-      <Button Grid.Column="1" Content="Сохранить черновик" Click="OnSaveDraft" />
+      <Button Grid.Column="1" Name="SaveDraftButton" Content="Сохранить черновик" Click="OnSaveDraft" />
       <Button Grid.Column="2" Name="CompleteButton" Content="Сохранить приёмку" Click="OnComplete" />
     </Grid>
   </Grid>

@@ -3,11 +3,13 @@ namespace ServisLegko.V3.Core.Domain;
 public enum RequestStatus { New, Accepted, InProgress, WaitingForParts, Ready, Completed }
 
 public sealed record ServiceRequest(
-    Guid Id,
+    string Id,
     string CustomerName,
     string DeviceModel,
     string CustomerDescription,
     RequestStatus Status,
-    DateTimeOffset CreatedAt,
+    DateTimeOffset? CreatedAt,
     string? AccessCode = null,
-    string? ManagerId = null);
+    string? AssignedTo = null,
+    string? SerialOrImei = null,
+    bool Urgent = false);

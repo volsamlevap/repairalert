@@ -13,6 +13,9 @@
     <Style Selector="Border.checklist-row">
       <Setter Property="BorderBrush" Value="{DynamicResource AppLine}" />
     </Style>
+    <Style Selector="Button.request-selected">
+      <Setter Property="Background" Value="{DynamicResource AppSubtle}" />
+    </Style>
   </Application.Styles>
   <Application.Resources>
     <ResourceDictionary>

@@ -55,6 +55,7 @@ public sealed class IntakeChecklistSession
         if (item is null || (state != ItemState.Empty && !IsEnabled(itemId))) return false;
         if (state == ItemState.Na && !ChecklistRules.CanSetNa(item)) return false;
         _states[itemId] = state;
+        if (state != ItemState.Bad) _failedParts.Remove(itemId);
         return true;
     }
 

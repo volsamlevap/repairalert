@@ -5,8 +5,11 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using ServisLegko.Core;
 using ServisLegko.Core.Checklist;
 using ServisLegko.V3.Core.Application;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
+using Line = Avalonia.Controls.Shapes.Line;
 
 namespace ServisLegko.V3.App;
 
@@ -15,26 +18,37 @@ public partial class ChecklistWindow : Window
     private readonly string _orderId;
     private readonly string _master;
     private readonly ChecklistDraftStore _draftStore;
+    private readonly ChecklistDraftStore _resultStore;
     private readonly IntakeChecklistSession _session;
     private readonly DispatcherTimer _saveTimer;
     private bool _batteryInputValid = true;
+    private readonly string? _accessCode;
+    private bool _completed;
 
     private T FindControl<T>(string name) where T : Control => this.FindControl<T>(name)!;
 
-    public ChecklistWindow() : this("demo-16-pro", "iPhone 16 Pro", "Паша") { }
+    public ChecklistWindow() : this("", "", "Мастер", null) { }
 
-    public ChecklistWindow(string orderId, string deviceModel, string master)
+    public ChecklistWindow(string orderId, string deviceModel, string master, string? accessCode = null)
     {
         InitializeComponent();
         _orderId = orderId;
         _master = master;
         _draftStore = new ChecklistDraftStore(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ServisLegko", "3.0", "checklists"));
-        var draft = _draftStore.Load(orderId, ChecklistPhaseNames.Intake);
+            "RepairAlert", "Checklists", "Drafts"));
+        _resultStore = new ChecklistDraftStore(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "RepairAlert", "Checklists", "Results"));
+        var savedResult = _resultStore.Load(orderId, ChecklistPhaseNames.Intake);
+        var existingDraft = _draftStore.Load(orderId, ChecklistPhaseNames.Intake);
+        var draft = existingDraft ?? savedResult;
+        _completed = existingDraft is null && savedResult is not null;
         _session = new IntakeChecklistSession(draft: draft);
+        _accessCode = accessCode;
 
         FindControl<TextBlock>("RequestCaption")!.Text = $"Заявка · {orderId} · {master}";
+        ShowAccessCode(_accessCode);
         var device = _session.Device;
         FindControl<TextBox>("ModelBox")!.Text = string.IsNullOrWhiteSpace(device.Model) ? deviceModel : device.Model;
         FindControl<TextBox>("ColorBox")!.Text = device.Color;
@@ -42,6 +56,11 @@ public partial class ChecklistWindow : Window
         FindControl<TextBox>("ImeiBox")!.Text = device.Imei;
         FindControl<TextBox>("BatteryBox")!.Text = device.BatteryPercent?.ToString(CultureInfo.InvariantCulture) ?? "";
         FindControl<TextBox>("AccessoriesBox")!.Text = device.Accessories;
+
+        foreach (var name in new[] { "ModelBox", "ColorBox", "MemoryBox", "ImeiBox", "BatteryBox", "AccessoriesBox" })
+            FindControl<TextBox>(name)!.IsReadOnly = _completed;
+        FindControl<Button>("DeviceDeadButton")!.IsEnabled = !_completed;
+        FindControl<Button>("SaveDraftButton")!.IsEnabled = !_completed;
 
         foreach (var name in new[] { "ModelBox", "ColorBox", "MemoryBox", "ImeiBox", "BatteryBox", "AccessoriesBox" })
             FindControl<TextBox>(name)!.TextChanged += OnDeviceFieldChanged;
@@ -56,7 +75,7 @@ public partial class ChecklistWindow : Window
         Closed += (_, _) =>
         {
             _saveTimer.Stop();
-            SaveDraft();
+            if (!_completed) SaveDraft();
         };
         RenderChecklist();
         UpdateCompletionState();
@@ -91,7 +110,7 @@ public partial class ChecklistWindow : Window
                 {
                     Content = "Все исправно",
                     Padding = new Thickness(10, 5),
-                    IsEnabled = _session.IsGroupEnabled(group.Id)
+                    IsEnabled = _session.IsGroupEnabled(group.Id) && !_completed
                 };
                 allOk.Click += (_, _) =>
                 {
@@ -149,13 +168,15 @@ public partial class ChecklistWindow : Window
             Text = _session.GetComment(item.Id),
             AcceptsReturn = true,
             MinHeight = 34,
-            IsVisible = !string.IsNullOrWhiteSpace(_session.GetComment(item.Id))
+            IsVisible = !string.IsNullOrWhiteSpace(_session.GetComment(item.Id)),
+            IsReadOnly = _completed
         };
         var commentToggle = new Button
         {
             Content = comment.IsVisible ? "Скрыть комментарий" : "Добавить комментарий",
             Padding = new Thickness(9, 4),
-            HorizontalAlignment = HorizontalAlignment.Left
+            HorizontalAlignment = HorizontalAlignment.Left,
+            IsEnabled = !_completed
         };
         commentToggle.Click += (_, _) =>
         {
@@ -177,7 +198,7 @@ public partial class ChecklistWindow : Window
             foreach (var partName in item.Parts!)
             {
                 var check = new CheckBox { Content = partName, IsChecked = selectedParts.Contains(partName), Margin = new Thickness(0, 0, 12, 0) };
-                check.IsEnabled = enabled;
+                check.IsEnabled = enabled && !_completed;
                 check.IsCheckedChanged += (_, _) =>
                 {
                     var chosen = parts.Children.OfType<CheckBox>()
@@ -213,7 +234,7 @@ public partial class ChecklistWindow : Window
         {
             Content = $"{symbol} {label}",
             Padding = new Thickness(9, 6),
-            IsEnabled = enabled,
+            IsEnabled = enabled && !_completed,
             Background = selected == target ? new SolidColorBrush(Color.Parse(target switch
             {
                 ItemState.Ok => "#E7F4EC",
@@ -239,13 +260,17 @@ public partial class ChecklistWindow : Window
 
     private void OnDeviceDead(object? sender, RoutedEventArgs e)
     {
+        if (_completed) return;
         _session.MarkDeviceDead();
         RenderChecklist();
         UpdateCompletionState();
         ScheduleSave();
     }
 
-    private void OnSaveDraft(object? sender, RoutedEventArgs e) => SaveDraft();
+    private void OnSaveDraft(object? sender, RoutedEventArgs e)
+    {
+        if (!_completed) SaveDraft();
+    }
 
     private void OnComplete(object? sender, RoutedEventArgs e)
     {
@@ -253,7 +278,15 @@ public partial class ChecklistWindow : Window
         if (!_batteryInputValid || !_session.CanSave(device)) return;
         try
         {
-            _draftStore.Save(_session.CreateResult(_orderId, _master, device, DateTimeOffset.UtcNow));
+            _resultStore.Save(_session.CreateResult(_orderId, _master, device, DateTimeOffset.UtcNow));
+            _draftStore.Delete(_orderId, ChecklistPhaseNames.Intake);
+            _completed = true;
+            FindControl<Button>("SaveDraftButton")!.IsEnabled = false;
+            FindControl<Button>("CompleteButton")!.IsEnabled = false;
+            FindControl<Button>("DeviceDeadButton")!.IsEnabled = false;
+            foreach (var name in new[] { "ModelBox", "ColorBox", "MemoryBox", "ImeiBox", "BatteryBox", "AccessoriesBox" })
+                FindControl<TextBox>(name)!.IsReadOnly = true;
+            RenderChecklist();
             FindControl<TextBlock>("SaveState")!.Text = "Приёмка сохранена на этом компьютере. Синхронизация с менеджером появится после подключения обмена.";
         }
         catch (Exception exception)
@@ -270,6 +303,7 @@ public partial class ChecklistWindow : Window
 
     private void SaveDraft()
     {
+        if (_completed) return;
         var device = ReadDevice();
         try
         {
@@ -313,6 +347,61 @@ public partial class ChecklistWindow : Window
         FindControl<Button>("CompleteButton")!.IsEnabled = _batteryInputValid && _session.CanSave(device);
         if (!_batteryInputValid)
             FindControl<TextBlock>("SaveState")!.Text = "АКБ: укажите целое число от 1 до 100 или оставьте поле пустым.";
+    }
+
+    private void ShowAccessCode(string? value)
+    {
+        var panel = FindControl<Border>("AccessCodePanel")!;
+        panel.IsVisible = !string.IsNullOrWhiteSpace(value);
+        if (!panel.IsVisible) return;
+
+        if (PatternLockCode.TryParse(value, out var dots))
+        {
+            FindControl<TextBlock>("AccessCodeValue")!.Text = "Графический ключ Android";
+            DrawPattern(dots);
+        }
+        else
+        {
+            FindControl<TextBlock>("AccessCodeValue")!.Text = value;
+            FindControl<Canvas>("PatternCanvas")!.IsVisible = false;
+        }
+    }
+
+    private void DrawPattern(IReadOnlyList<int> dots)
+    {
+        var canvas = FindControl<Canvas>("PatternCanvas")!;
+        canvas.Children.Clear();
+        canvas.IsVisible = true;
+        var centers = new[] { 24d, 66d, 108d };
+        var accent = new SolidColorBrush(Color.Parse("#356FA8"));
+        for (var index = 1; index < dots.Count; index++)
+        {
+            var from = dots[index - 1] - 1;
+            var to = dots[index] - 1;
+            canvas.Children.Add(new Line
+            {
+                StartPoint = new Point(centers[from % 3], centers[from / 3]),
+                EndPoint = new Point(centers[to % 3], centers[to / 3]),
+                Stroke = accent,
+                StrokeThickness = 4,
+                StrokeLineCap = PenLineCap.Round
+            });
+        }
+        for (var dot = 1; dot <= 9; dot++)
+        {
+            var selected = dots.Contains(dot);
+            var circle = new Ellipse
+            {
+                Width = selected ? 17 : 11,
+                Height = selected ? 17 : 11,
+                Fill = selected ? accent : new SolidColorBrush(Color.Parse("#9AA7B4")),
+                Stroke = Brushes.White,
+                StrokeThickness = 1
+            };
+            Canvas.SetLeft(circle, centers[(dot - 1) % 3] - circle.Width / 2);
+            Canvas.SetTop(circle, centers[(dot - 1) / 3] - circle.Height / 2);
+            canvas.Children.Add(circle);
+        }
     }
 }
 
