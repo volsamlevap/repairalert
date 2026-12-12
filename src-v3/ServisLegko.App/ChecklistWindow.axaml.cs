@@ -20,7 +20,7 @@ public partial class ChecklistWindow : Window
     private readonly string? _remotePeerId;
     private readonly ChecklistDraftStore _draftStore;
     private readonly ChecklistDraftStore _resultStore;
-    private readonly ChecklistDeliveryQueue _deliveryQueue = new();
+    private readonly ChecklistDeliveryQueue _deliveryQueue;
     private readonly IntakeChecklistSession _session;
     private readonly DispatcherTimer _saveTimer;
     private bool _batteryInputValid = true;
@@ -30,12 +30,13 @@ public partial class ChecklistWindow : Window
     public ChecklistWindow() : this("", "", "Мастер", null, null) { }
 
     public ChecklistWindow(string orderId, string deviceModel, string master, string? accessCode = null,
-        string? remotePeerId = null)
+        string? remotePeerId = null, ChecklistDeliveryQueue? deliveryQueue = null)
     {
         InitializeComponent();
         _orderId = orderId;
         _master = master;
         _remotePeerId = remotePeerId;
+        _deliveryQueue = deliveryQueue ?? new ChecklistDeliveryQueue();
         _draftStore = new ChecklistDraftStore(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "RepairAlert", "Checklists", "Drafts"));
@@ -295,7 +296,7 @@ public partial class ChecklistWindow : Window
             RenderChecklist();
             this.FindControl<TextBlock>("SaveState")!.Text = delivery is null
                 ? "Приёмка сохранена на этом компьютере. В снимке заявки нет ID менеджера для доставки."
-                : $"Сохранено локально и поставлено в очередь менеджеру · ID сообщения {delivery.MessageId[..8]}. Сетевой отправитель подключается следующим этапом.";
+                : $"Сохранено локально и поставлено в очередь менеджеру · ID сообщения {delivery.MessageId[..8]}. Доставка выполнится при подключении менеджера.";
         }
         catch (Exception exception)
         {

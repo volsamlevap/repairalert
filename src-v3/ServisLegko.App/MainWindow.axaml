@@ -33,15 +33,16 @@
     </Border>
 
     <Border Grid.Column="1" Background="{DynamicResource AppSurface}" BorderBrush="{DynamicResource AppLine}" BorderThickness="0,0,0,1" Padding="22,0">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" VerticalAlignment="Center" ColumnSpacing="8">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" VerticalAlignment="Center" ColumnSpacing="8">
         <StackPanel Spacing="2">
           <TextBlock Text="Рабочее место" FontSize="16" FontWeight="SemiBold" />
           <TextBlock Text="Очередь заявок и диагностика" FontSize="11" Foreground="{DynamicResource AppMuted}" />
         </StackPanel>
         <Button Grid.Column="1" Name="ThemeButton" Content="Тёмная тема" Click="OnThemeToggle" Margin="0,0,10,0" />
         <Button Grid.Column="2" Name="RoleButton" Content="Роль · мастер" Click="OnRoleToggle" />
-        <TextBox Grid.Column="3" Name="MasterAddressBox" Width="240" Watermark="IP или Tailscale / MagicDNS" IsVisible="False" VerticalAlignment="Center" />
-        <Button Grid.Column="4" Name="ConnectButton" Content="Подключить" Click="OnConnectMaster" IsVisible="False" />
+        <Button Grid.Column="3" Name="AddPeerButton" Content="Добавить менеджера" Click="OnAddPeer" />
+        <TextBox Grid.Column="4" Name="MasterAddressBox" Width="240" Watermark="IP или Tailscale / MagicDNS" IsVisible="False" VerticalAlignment="Center" />
+        <Button Grid.Column="5" Name="ConnectButton" Content="Подключить" Click="OnConnectMaster" IsVisible="False" />
       </Grid>
     </Border>
 

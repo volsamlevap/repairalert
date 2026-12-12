@@ -16,6 +16,11 @@ public partial class MainWindow : Window
     private readonly NetworkProfileStore _networkProfileStore = new();
     private readonly NetworkProfile _networkProfile;
     private readonly MasterConnectionClient _masterClient = new();
+    private readonly MasterConnectionServer _masterServer;
+    private readonly ChecklistDeliveryQueue _checklistQueue = new();
+    private readonly ChecklistInboxStore _checklistInbox = new();
+    private readonly CancellationTokenSource _deliveryStopping = new();
+    private readonly ChecklistDeliveryPump _deliveryPump;
     private readonly Dictionary<string, ServiceRequest> _liveRemoteRequests = new(StringComparer.Ordinal);
     private bool _receivingRemoteSnapshot;
     private bool _hasRemoteSnapshot;
@@ -27,10 +32,27 @@ public partial class MainWindow : Window
         InitializeComponent();
         _dark = Application.Current?.RequestedThemeVariant == ThemeVariant.Dark;
         _networkProfile = _networkProfileStore.Load();
+        _masterServer = new MasterConnectionServer(_requests.LoadMasterRequests);
+        _deliveryPump = new ChecklistDeliveryPump(_checklistQueue, _masterServer.SendToPeerAsync);
         this.FindControl<TextBox>("MasterAddressBox")!.Text = _networkProfile.MasterAddress;
         _masterClient.MessageReceived += OnMasterMessage;
         _masterClient.Disconnected += OnMasterDisconnected;
-        Closed += (_, _) => _ = _masterClient.DisposeAsync();
+        _masterServer.SecurityEvent += message => Dispatcher.UIThread.Post(() => SetConnectionStatus(message, false));
+        _masterServer.AuthorizedMessageReceived += (peerId, message) =>
+        {
+            if (message.Type == "message_ack") _deliveryPump.Acknowledge(message.MessageId);
+        };
+        _masterServer.PeerConnected += _ => Dispatcher.UIThread.Post(() => SetConnectionStatus("Менеджер подключён", true));
+        _masterServer.PeerDisconnected += _ => Dispatcher.UIThread.Post(() => SetConnectionStatus("Менеджер отключён", false));
+        Closed += async (_, _) =>
+        {
+            await _masterClient.DisposeAsync();
+            _deliveryStopping.Cancel();
+            await _masterServer.DisposeAsync();
+            _deliveryStopping.Dispose();
+        };
+        _ = StartMasterServerAsync();
+        _ = _deliveryPump.RunAsync(_deliveryStopping.Token);
         ReloadRequests();
     }
 
@@ -47,13 +69,51 @@ public partial class MainWindow : Window
     {
         if (_selectedRequest is not { } request) return;
         new ChecklistWindow(request.Id, request.DeviceModel, _managerRole ? "Менеджер" : "Мастер",
-            request.AccessCode, request.RemotePeerId).Show(this);
+            request.AccessCode, request.RemotePeerId, _checklistQueue).Show(this);
     }
 
-    private void OnRoleToggle(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void OnRoleToggle(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _managerRole = !_managerRole;
+        if (_managerRole) await _masterServer.StopAsync();
+        else await StartMasterServerAsync();
         ReloadRequests();
+    }
+
+    private async Task StartMasterServerAsync()
+    {
+        try
+        {
+            await _masterServer.StartAsync();
+            if (!_managerRole) SetConnectionStatus("Сервер мастера · порт 47891", true);
+        }
+        catch (Exception exception)
+        {
+            SetConnectionStatus("Не удалось запустить сервер: " + exception.Message, false);
+        }
+    }
+
+    private async void OnAddPeer(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_managerRole || !_masterServer.IsRunning) return;
+        var code = _masterServer.BeginPairing();
+        var dialog = new Window
+        {
+            Title = "Добавить менеджера",
+            Width = 380,
+            Height = 210,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = this.Background
+        };
+        var panel = new StackPanel { Margin = new Thickness(24), Spacing = 12 };
+        panel.Children.Add(new TextBlock { Text = "Введите этот одноразовый код на компьютере менеджера. Код действует 5 минут.", TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = code, FontSize = 34, FontWeight = Avalonia.Media.FontWeight.Bold, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center });
+        var close = new Button { Content = "Готово", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        close.Click += (_, _) => dialog.Close();
+        panel.Children.Add(close);
+        dialog.Content = panel;
+        await dialog.ShowDialog(this);
     }
 
     private async void OnConnectMaster(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -112,6 +172,8 @@ public partial class MainWindow : Window
             : _requests.LoadMasterRequests();
         _selectedRequest = _loadedRequests.FirstOrDefault(request => request.Id == selectedId) ?? _loadedRequests.FirstOrDefault();
         this.FindControl<Button>("RoleButton")!.Content = _managerRole ? "Роль · менеджер" : "Роль · мастер";
+        this.FindControl<Button>("AddPeerButton")!.IsVisible = !_managerRole;
+        this.FindControl<Button>("AddPeerButton")!.IsVisible = !_managerRole;
         this.FindControl<TextBox>("MasterAddressBox")!.IsVisible = _managerRole;
         this.FindControl<Button>("ConnectButton")!.IsVisible = _managerRole;
         this.FindControl<Button>("ConnectButton")!.Content = _masterClient.IsAuthorized ? "Отключиться" : "Подключить";
@@ -230,6 +292,18 @@ public partial class MainWindow : Window
 
     private void OnMasterMessage(WireMessage message) => Dispatcher.UIThread.Post(() =>
     {
+        if (message.Type is "checklist_intake" or "checklist_final")
+        {
+            try
+            {
+                _checklistInbox.Store(new StoredChecklistMessage(message.MessageId, message.JobId,
+                    message.Type, message.Text, DateTimeOffset.UtcNow));
+                _ = _masterClient.SendAsync(WireMessage.Ack(message.JobId, message.MessageId));
+                SetConnectionStatus("Чек-лист получен и сохранён", true);
+            }
+            catch (Exception exception) { SetConnectionStatus("Не удалось сохранить чек-лист: " + exception.Message, false); }
+            return;
+        }
         switch (message.Type)
         {
             case "job_sync_begin":
